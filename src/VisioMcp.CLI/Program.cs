@@ -100,6 +100,10 @@ internal sealed class Program
             config.AddCommand<BatchCommand>("batch")
                 .WithDescription("Execute multiple commands from a JSON file or stdin. Outputs NDJSON (one result per line).");
 
+            // Action discovery — lets an agent enumerate the tool surface without --help scraping
+            config.AddCommand<ListActionsCommand>("list-actions")
+                .WithDescription("List valid actions for a command, or for every command when no command is given. Outputs JSON.");
+
             // Diagnostic commands - infrastructure validation (no Visio required)
             config.AddBranch("diag", branch =>
             {
@@ -126,6 +130,8 @@ internal sealed class Program
                     .WithDescription("List active sessions.");
                 branch.AddCommand<SessionSaveCommand>("save")
                     .WithDescription("Save a session without closing it.");
+                branch.AddCommand<SessionTestCommand>("test")
+                    .WithDescription("Inspect a file without opening it. Reports existence, size, read-only and macro-enabled status.");
             });
 
             // Sheet commands
@@ -309,7 +315,7 @@ internal sealed class Program
         // (Console.IsOutputRedirected is false in VS Code integrated terminal
         // even when capturing with $result = visiocli ...).
         var err = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(Console.Error) });
-        err.Write(new FigletText("PPT CLI").Color(Spectre.Console.Color.Blue));
+        err.Write(new FigletText("VISIO CLI").Color(Spectre.Console.Color.Blue));
         err.MarkupLine("[dim]Visio automation powered by VisioMcp Core[/]");
         err.MarkupLine("[yellow]Workflow:[/] [green]session open <file>[/] → run commands with [green]--session <id>[/] → [green]session close --save[/].");
         err.MarkupLine("[dim]A background service manages sessions for performance.[/]");

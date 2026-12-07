@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using VisioMcp.CLI.Infrastructure;
+using VisioMcp.Core.Commands.File;
 using VisioMcp.Service;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -135,7 +136,11 @@ internal sealed class SessionCloseCommand : AsyncCommand<SessionCloseCommand.Set
 {
     public override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(settings.SessionId))
+        var sessionId = !string.IsNullOrWhiteSpace(settings.SessionId)
+            ? settings.SessionId
+            : settings.PositionalSessionId;
+
+        if (string.IsNullOrWhiteSpace(sessionId))
         {
             AnsiConsole.MarkupLine("[red]Session ID is required.[/]");
             return 1;
@@ -147,7 +152,7 @@ internal sealed class SessionCloseCommand : AsyncCommand<SessionCloseCommand.Set
         var response = await client.SendAsync(new ServiceRequest
         {
             Command = "session.close",
-            SessionId = settings.SessionId,
+            SessionId = sessionId,
             Args = JsonSerializer.Serialize(new { save }, ServiceProtocol.JsonOptions)
         }, cancellationToken);
 
@@ -165,6 +170,10 @@ internal sealed class SessionCloseCommand : AsyncCommand<SessionCloseCommand.Set
 
     internal sealed class Settings : CommandSettings
     {
+        [CommandArgument(0, "[SESSION]")]
+        [Description("Session ID to close (positional or via --session)")]
+        public string? PositionalSessionId { get; init; }
+
         [CommandOption("-s|--session <SESSION>")]
         [Description("Session ID to close")]
         public string SessionId { get; init; } = string.Empty;
@@ -209,6 +218,12 @@ internal sealed class SessionListCommand : AsyncCommand
     public override async Task<int> ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
         var pipeName = DaemonAutoStart.GetPipeName();
+        if (!DaemonAutoStart.PipeExists(pipeName))
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new { sessions = Array.Empty<object>() }, ServiceProtocol.JsonOptions));
+            return 0;
+        }
+
         using var client = new ServiceClient(pipeName, connectTimeout: TimeSpan.FromSeconds(2));
 
         try
@@ -238,7 +253,11 @@ internal sealed class SessionSaveCommand : AsyncCommand<SessionSaveCommand.Setti
 {
     public override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(settings.SessionId))
+        var sessionId = !string.IsNullOrWhiteSpace(settings.SessionId)
+            ? settings.SessionId
+            : settings.PositionalSessionId;
+
+        if (string.IsNullOrWhiteSpace(sessionId))
         {
             AnsiConsole.MarkupLine("[red]Session ID is required.[/]");
             return 1;
@@ -248,7 +267,7 @@ internal sealed class SessionSaveCommand : AsyncCommand<SessionSaveCommand.Setti
         var response = await client.SendAsync(new ServiceRequest
         {
             Command = "session.save",
-            SessionId = settings.SessionId
+            SessionId = sessionId
         }, cancellationToken);
 
         if (response.Success)
@@ -265,9 +284,47 @@ internal sealed class SessionSaveCommand : AsyncCommand<SessionSaveCommand.Setti
 
     internal sealed class Settings : CommandSettings
     {
+        [CommandArgument(0, "[SESSION]")]
+        [Description("Session ID to save (positional or via --session)")]
+        public string? PositionalSessionId { get; init; }
+
         [CommandOption("-s|--session <SESSION>")]
         [Description("Session ID to save")]
         public string SessionId { get; init; } = string.Empty;
+    }
+}
+
+internal sealed class SessionTestCommand : Command<SessionTestCommand.Settings>
+{
+    public override int Execute(CommandContext context, Settings settings, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(settings.FilePath))
+        {
+            AnsiConsole.MarkupLine("[red]File path is required.[/]");
+            return 1;
+        }
+
+        var info = new FileCommands().Test(settings.FilePath);
+
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            success = info.Success,
+            exists = info.Exists,
+            filePath = info.FilePath,
+            fileName = info.FileName,
+            fileSizeBytes = info.FileSizeBytes,
+            isReadOnly = info.IsReadOnly,
+            isMacroEnabled = info.IsMacroEnabled
+        }, ServiceProtocol.JsonOptions));
+
+        return info.Success ? 0 : 1;
+    }
+
+    internal sealed class Settings : CommandSettings
+    {
+        [CommandArgument(0, "<FILE>")]
+        [Description("Absolute path to the .vsdx/.vsdm/.vssx file to inspect")]
+        public string FilePath { get; init; } = string.Empty;
     }
 }
 

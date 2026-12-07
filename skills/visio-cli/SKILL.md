@@ -625,6 +625,21 @@ Read Visio validation rule sets and run diagram validation to report issues.
 
 
 
+### vba
+
+VBA macro operations: list modules, view/import/delete code, run macros. Requires VBA trust settings enabled in Visio.
+
+**Actions:** `list`, `view`, `import`, `delete`, `run`
+
+| Parameter | Description |
+|-----------|-------------|
+| `--module-name` | (required for: view, import, delete) |
+| `--code` | VBA code to import (required for: import) |
+| `--module-type` | 1=Standard, 2=ClassModule (default: 1) (required for: import) |
+| `--macro-name` | Fully qualified macro name (e.g., "Module1.MyMacro") (required for: run) |
+
+
+
 ### window
 
 Visio window management for drawing windows: state, zoom, viewport, navigation, visual aids, and snap settings.

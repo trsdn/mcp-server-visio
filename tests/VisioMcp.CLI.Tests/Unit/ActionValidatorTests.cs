@@ -47,16 +47,11 @@ public sealed class ActionValidatorTests
         "style",
         "text",
         "validation",
+        "vba",
         "window"
     ];
 
-    private static readonly string[] HiddenLegacyCommands =
-    [
-        // hyperlink was reimplemented on Shape.Hyperlinks in #35 and master on Document.Masters
-        // in #34; both are public. accessibility was deleted in #77 and tag in #116. Headerfooter,
-        // printoptions and image were ported in #63, #65 and #64 respectively.
-        "vba"
-    ];
+    private static readonly string[] HiddenLegacyCommands = [];
 
     [Theory]
     [MemberData(nameof(ActionEnumTypes))]

@@ -21,7 +21,7 @@ internal sealed class ListActionsCommand : Command<ListActionsCommand.Settings>
             StringComparer.OrdinalIgnoreCase)
         {
             // Session management (REQUIRED FIRST STEP - not generated)
-            ["session"] = new[] { "create", "open", "close", "list", "save" }
+            ["session"] = new[] { "create", "open", "close", "list", "save", "test" }
         };
 
         if (!string.IsNullOrWhiteSpace(settings.CommandName))
