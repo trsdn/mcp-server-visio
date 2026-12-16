@@ -29,6 +29,7 @@ The following domains are implemented and covered by focused validation:
 | Validation | Yes | Yes | Via MCP extension | Validated MVP | List validation rule sets, run validation without opening the Issues window, report issues |
 | Style | Yes | Yes | Via MCP extension | Validated MVP | List, read, create, rename, delete, apply; set a style's own ShapeSheet cells |
 | Design guidance | Yes | Yes | Via MCP extension | Validated MVP | Nine diagram archetypes with their stencils and masters, the stencil catalog, cross-archetype patterns, colour palettes |
+| VBA | Yes | Yes | Via MCP extension | Published | List, view, import and delete modules; run macros. Requires a `.vsdm` file and VBA trust in Visio. |
 | Visible live mode | Yes | Yes | Via MCP extension | Validated | Watch Visio while automation runs |
 
 ## Current recommended workflow
@@ -43,8 +44,8 @@ The recommended sequence today is:
 
 ## Domains in migration backlog
 
-One command domain inherited from the PowerPoint ancestor remains compiled but suppressed from
-the public surface via `[McpTool(..., PublicSurface = false)]`. A further fourteen were probed,
+No compiled command domain is currently suppressed from the public surface. VBA, the last
+remaining port, is now public. Fourteen inherited domains were probed,
 found to have no Visio analogue at all, and **deleted** — 4,768 lines and 82 actions removed in #22.
 
 Every row below carries a disposition backed by **an actual probe of a live Visio 16.0 instance**,
@@ -74,7 +75,6 @@ survives translation while the concept does not — Visio has no `Tags` collecti
 
 | Domain | Disposition | Owner | Visio evidence | Tracking |
 |---|---|---|---|---|
-| `vba` | Port | @trsdn | `Document.VBProject` and `Application.VBE` present; Visio supports VBA and `.vsdm` | [#66](https://github.com/trsdn/mcp-server-visio/issues/66) |
 
 <!-- END:LEGACY-DOMAIN-CLASSIFICATION -->
 
