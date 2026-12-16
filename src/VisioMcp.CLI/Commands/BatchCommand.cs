@@ -85,13 +85,15 @@ internal sealed class BatchCommand : AsyncCommand<BatchCommand.Settings>
             };
 
             ServiceResponse response;
+            bool transportFailed = false;
             try
             {
-                response = await client.SendAsync(request, cancellationToken);
+                response = await client.SendBatchAsync(request, cancellationToken);
             }
-            catch (Exception ex)
+            catch (ServiceTransportException ex)
             {
-                response = new ServiceResponse { Success = false, ErrorMessage = $"Communication error: {ex.Message}" };
+                response = new ServiceResponse { Success = false, ErrorMessage = ex.Message };
+                transportFailed = true;
             }
 
             // Auto-capture sessionId from session.open/create results
@@ -125,7 +127,7 @@ internal sealed class BatchCommand : AsyncCommand<BatchCommand.Settings>
             if (!response.Success)
             {
                 hasErrors = true;
-                if (settings.StopOnError) break;
+                if (settings.StopOnError || transportFailed) break;
             }
         }
 

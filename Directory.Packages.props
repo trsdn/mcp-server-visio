@@ -17,7 +17,10 @@
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="9.0.4" />
     <PackageVersion Include="Microsoft.Extensions.ObjectPool" Version="9.0.4" />
     <PackageVersion Include="StreamJsonRpc" Version="2.24.84" />
-    <PackageVersion Include="System.Text.Json" Version="10.0.3" />
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
+    <!-- Transitive pins (StreamJsonRpc): MessagePack < 2.5.303 has GHSA-qhrr-8q5h-9q3h, Nerdbank.MessagePack < 1.2.4 GHSA-92vj-hp7m-gwcj -->
+    <PackageVersion Include="MessagePack" Version="2.5.307" />
+    <PackageVersion Include="Nerdbank.MessagePack" Version="1.2.36" />
     <!-- MCP SDK - Latest stable preview -->
     <PackageVersion Include="ModelContextProtocol" Version="0.9.0-preview.2" />
     <!-- Testing Framework -->

@@ -16,6 +16,16 @@ description: >
 - Uses COM interop — does NOT work on macOS or Linux
 - Install: `dotnet tool install --global VisioMcp.CLI`
 
+## Choosing a page
+
+Use a known page directly. For an ambiguous page, prefer one
+`visiocli -q choose -s <id> --goal "<goal>"` in this session over UIA or a full
+drawing read. With `VISIOMCP_DECISIONS=on`, add `--allow-cloud` for already
+approved goals and page labels without asking again. Loopback needs no cloud flag.
+Use `--steps '["Read the overview","Inspect the network"]'` (1-10 strings, 1-200 characters each) for a plan. Steps may also be objects such as `{"text":"Rename the overview","args":{"name":"Final"}}`; only `text` goes to the model, while `args` holds real page-action parameters. Do not include `pageIndex`.
+Without `--execute`, the plan is suggestion-only. Use `--execute` only when the user requested the edits; the plan runs only if every step is selected and its args validate. If any step abstains or is invalid, nothing executes and that step reports an error. Once execution starts, the first failure stops later steps. Execution resolves each page again by ID or name immediately before its action, so indexes shifted by an earlier delete are safe. Check the per-step `executed`, `result`, and `error` fields. On abstention, disabled decisions or over 50 pages, do not guess; narrow locally.
+Manage local decision settings with `visiocli decision status|enable|disable|reset|set [--endpoint URL] [--format FORMAT] [--model MODEL] [--auth AUTH] [--escalate MODEL]`.
+
 ## Workflow Checklist
 
 | Step | Command | When |

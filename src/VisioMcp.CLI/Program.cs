@@ -104,6 +104,12 @@ internal sealed class Program
             config.AddCommand<ListActionsCommand>("list-actions")
                 .WithDescription("List valid actions for a command, or for every command when no command is given. Outputs JSON.");
 
+            config.AddCommand<ChooseCommand>("choose")
+                .WithDescription("Suggest a page and action for a goal, or resolve and optionally execute multiple plan steps.");
+
+            config.AddCommand<DecisionCommand>("decision")
+                .WithDescription("Show or configure local decision settings: status, enable, disable, reset, set.");
+
             // Diagnostic commands - infrastructure validation (no Visio required)
             config.AddBranch("diag", branch =>
             {

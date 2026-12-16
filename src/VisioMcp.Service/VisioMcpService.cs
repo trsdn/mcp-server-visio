@@ -735,8 +735,7 @@ public sealed class VisioMcpService : IDisposable
             });
         }
         catch (InvalidOperationException ex) when (
-            ex.Message.Contains("no longer running", StringComparison.OrdinalIgnoreCase) ||
-            ex.Message.Contains("process", StringComparison.OrdinalIgnoreCase))
+            ex.Message.Contains("no longer running", StringComparison.OrdinalIgnoreCase))
         {
             // Visio process detected as dead before COM call (VisioBatch pre-check)
             _sessionManager.CloseSession(sessionId, save: false, force: true);

@@ -49,6 +49,10 @@ dotnet tool install --global VisioMcp.CLI
 - read or write ShapeSheet cells like `Width`, `Height`, `PinX`, and `PinY`
 - list masters from a stencil and drop one onto a page
 
+## Page decision suggestions
+
+The `visio_choose` tool takes a session ID and goal, then suggests a page target and action. Its optional `steps` array accepts 1-10 strings or `{ "text": "...", "args": { ... } }` objects (text is 1-200 characters). Only text is sent to the decision model. By default the tool only suggests; set `execute=true` to run the plan only when every step is selected and its arguments validate. If any step abstains or is invalid, nothing executes and that step reports an error. Once execution starts, the first failure stops later steps. Each step reports its model, execution status, result, and error. Plans use the starting document state; execution re-resolves each target by page ID or name immediately before its operation, so index shifts after deletions are handled. Provide action-specific args such as `{"name":"Final"}` for `page.set-name`, but never `pageIndex`. Decision support is disabled unless `VISIOMCP_DECISIONS=on`; optionally override the endpoint and model with `VISIOMCP_DECISION_ENDPOINT` and `VISIOMCP_DECISION_MODEL`. `VISIOMCP_DECISION_FORMAT` accepts `systemone` or `decisions`, and `VISIOMCP_DECISION_AUTH` accepts `gh`, `none`, or `env:VAR`. Set `allow_cloud=true` on the tool call to permit a cloud endpoint; the default is false. The tool supplies bounded page labels and page actions, not page shape contents.
+
 ## Requirements
 
 - Windows

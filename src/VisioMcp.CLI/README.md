@@ -62,6 +62,34 @@ visiocli -q session close --session <session-id> --save
 
 Use `-q` or `--quiet` when you want JSON-only output for scripts and coding agents.
 
+## Batch execution
+
+`visiocli batch` accepts a JSON array from a file or NDJSON from stdin and returns one
+NDJSON result per command:
+
+```powershell
+@'
+{"command":"diag.ping"}
+{"command":"diag.echo","args":{"message":"hello"}}
+'@ | visiocli -q batch
+```
+
+Batch requests execute sequentially over one reused daemon pipe/RPC connection. Ordinary
+single-command invocations keep their existing one-command connection behavior. Service
+errors continue by default (`--stop-on-error` stops on the first error); a pipe/RPC
+transport failure always stops the batch. If a reply is lost after a command starts, the
+result is reported as unknown, the command is not replayed, and the transport is closed.
+Cancellation closes the batch connection and propagates to the caller; a request already
+sent when cancellation occurs has an unknown outcome.
+
+## Page selection
+
+With `VISIOMCP_DECISIONS=on`, run `visiocli -q choose -s <id> --goal "Read the network page" --allow-cloud`.
+Plan `--steps` accepts 1-10 strings or `{ "text": "...", "args": { ... } }` objects (step text is 1-200 characters). Only text is sent to the model. Add `--execute` to execute the plan only when every step is selected and its arguments validate; otherwise nothing executes and the invalid or abstained step reports an error. The first failure during execution stops later steps. Each selected page is re-resolved by ID or name immediately before its action, so page indexes shifted by an earlier delete stay correct. Supply action parameters such as `{"name":"Final"}` for `page.set-name`; do not provide `pageIndex`. Results include model/token/escalation data and per-step execution details. Cloud consent is still required for approved goals and page labels.
+
+Manage settings with `visiocli decision status|enable|disable|reset|set [--endpoint URL] [--format FORMAT] [--model MODEL] [--auth AUTH] [--escalate MODEL]`. The settings are stored at `%APPDATA%\visiomcp\decision.json` unless `VISIOMCP_DECISION_CONFIG` overrides the path.
+Drawings over 50 pages are rejected rather than silently ignoring later pages.
+
 ## Notes
 
 - page indices are 1-based

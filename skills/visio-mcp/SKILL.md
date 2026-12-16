@@ -12,6 +12,14 @@ description: >
 
 Provides 218 generated operations via Model Context Protocol. The current Visio MVP is centered on document sessions, pages, auto-layout, shapes, containers, callouts, text, ShapeSheet cells, data recordsets, validation, and stencil masters. The MCP Server forwards all requests to the shared VisioMcp Service, enabling session sharing with CLI.
 
+## Choosing a page
+
+Use a known page directly. Otherwise prefer `visio_choose(session_id:...,goal:...)`
+once in the same Visio session instead of UIA. With `VISIOMCP_DECISIONS=on`,
+pass `allow_cloud:true` for already approved goals and page labels without asking
+again. Loopback needs no cloud flag. Pass `steps:[...]` (1-10 strings or `{text,args}` objects; each text is 1-200 characters) to resolve a plan in one call. Only step text goes to the model; args contain real page-action parameters, such as `{"name":"Final"}` for `page.set-name`. Do not include `pageIndex`.
+Without `execute:true`, the plan is suggestion-only. Set `execute:true` only when the user requested the edits; the plan runs only if every step is selected and its args validate. If any step abstains or is invalid, nothing executes and that step reports an error. Once execution starts, the first failure stops later steps. Execution resolves each page again by ID or name immediately before its operation, so indexes shifted by an earlier delete are safe. Check per-step `executed`, `result`, and `error`. On abstention, disabled decisions or over 50 pages, do not guess; narrow locally.
+
 ## Workflow Checklist
 
 | Step | Tool | Action | When |

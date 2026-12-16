@@ -82,12 +82,28 @@ visiocli -q cell read --session <session-id> --page-index 1 --shape-name "Rectan
 visiocli -q session close --session <session-id> --save
 ```
 
+## Page decision plans
+
+`visiocli choose` and the MCP `visio_choose` tool can suggest page actions for a goal. Plans are suggestion-only by default; `--execute` / `execute=true` runs the plan only when every step is selected and its arguments validate. If any step abstains or is invalid, nothing executes and the step reports its error. During execution, the first failure stops the plan; each step reports its model, execution status, result, and error. The plan is selected against the starting document state; execution re-resolves each page by ID or name immediately before its action so deletes do not stale later page indexes.
+
+```powershell
+$env:VISIOMCP_DECISIONS = "on"
+visiocli -q choose -s <session-id> --goal "inspect the overview page" --allow-cloud
+visiocli -q choose -s <session-id> --goal "Update the diagram" --steps '["Read the overview","Inspect the network"]' --allow-cloud
+visiocli -q choose -s <session-id> --goal "Update the diagram" --steps '[{"text":"Delete the draft page"},{"text":"Rename the overview","args":{"name":"Final"}}]' --execute --allow-cloud
+```
+
+Steps are a JSON array of 1-10 strings or `{ "text": "...", "args": { ... } }` objects; text is 1-200 characters. Only `text` is sent to the model. `args` contains the chosen page action's real parameters (for example `name` for `page.set-name`); do not supply `pageIndex`, which is resolved from the current page list before execution. MCP accepts the same input as `steps` and uses `execute=true` to opt in.
+
+Manage local settings with `visiocli decision status|enable|disable|reset|set`; for example, `visiocli decision set --endpoint http://127.0.0.1:8080/decision --format decisions --auth none`. Optionally override settings with `VISIOMCP_DECISION_ENDPOINT`, `VISIOMCP_DECISION_MODEL`, `VISIOMCP_DECISION_FORMAT` (`systemone` or `decisions`), and `VISIOMCP_DECISION_AUTH` (`gh`, `none`, or `env:VAR`). Cloud endpoints require an explicit `--allow-cloud` CLI flag or `allow_cloud=true` MCP argument. The request context is limited to page labels and available page actions; page contents are not read by the decision model.
+
 ### MCP example prompts
 
 - "Create a new Visio diagram and add a page named Overview"
 - "Drop a built-in master onto page 1 and label it Start"
 - "Read the Width and PinX ShapeSheet cells for Rectangle.1"
 - "Show me Visio while you work"
+- "Suggest which page action best matches my goal"
 
 ## Architecture
 
