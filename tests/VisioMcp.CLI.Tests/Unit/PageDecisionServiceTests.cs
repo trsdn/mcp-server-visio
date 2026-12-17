@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using LocalDecisions;
 using VisioMcp.CLI.Commands;
+using VisioMcp.CLI.Tests.Helpers;
 using VisioMcp.Core.Models;
 using VisioMcp.Service;
 using VisioMcp.Service.Decisions;
@@ -705,6 +706,89 @@ public sealed class PageDecisionServiceTests
             ["run", "--goal", "g", "--steps-json=-", "--threshold", "0.8"],
             RunCommand.NormalizeStdinArguments(["run", "--goal", "g", "--steps-json", "-", "--threshold", "0.8"]));
         Assert.Equal(["run", "--steps-json", "plan.json"], RunCommand.NormalizeStdinArguments(["run", "--steps-json", "plan.json"]));
+    }
+
+    [Theory]
+    [InlineData("--step inspect", "--allowed")]
+    [InlineData("--steps-json missing.json", "--allowed")]
+    [InlineData("", "Decisions are off")]
+    public async Task AllowedRunRejectsStepSourcesAndHonorsDisabledDecisions(string extra, string expected)
+    {
+        const string allowed = """[{"label":"Set title","action":"text.set","args":{"pageIndex":1,"shapeName":"Rectangle.2","text":"Local title"}}]""";
+        var escaped = allowed.Replace("\"", "\\\"", StringComparison.Ordinal);
+        var (process, response) = await CliProcessHelper.RunJsonAsync(
+            $"run -s test --goal label --allowed \"{escaped}\" {extra}",
+            environmentVariables: new Dictionary<string, string>
+            {
+                ["VISIOMCP_DECISIONS"] = "off",
+                ["VISIOMCP_DECISION_CONFIG"] = Path.Combine(AppContext.BaseDirectory, "missing-decision-config.json")
+            });
+
+        using (response)
+        {
+            Assert.Equal(1, process.ExitCode);
+            Assert.Contains(expected, response.RootElement.GetProperty("error").GetString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData("shape.delete", """{"pageIndex":1,"shapeName":"A"}""")]
+    [InlineData("text.set", """{"pageIndex":0,"shapeName":"A","text":"B"}""")]
+    [InlineData("text.set", """{"pageIndex":"1","shapeName":"A","text":"B"}""")]
+    [InlineData("text.set", """{"pageIndex":1,"shapeName":" ","text":"B"}""")]
+    [InlineData("text.set", """{"pageIndex":1,"shapeName":"A","text":"B","sessionId":"other"}""")]
+    [InlineData("text.set", """{"pageIndex":1,"shapeName":"A","shapeName":"B","text":"C"}""")]
+    [InlineData("text.set", """{"pageIndex":1,"shapeName":"A","text":true}""")]
+    [InlineData("shape.set-alt-text", """{"pageIndex":1,"shapeName":"A"}""")]
+    [InlineData("shape.set-fill", """{"pageIndex":1,"shapeName":"A","colorHex":"#ZZ9911"}""")]
+    public void AllowedRunRequiresExactTargetsAndValues(string action, string args)
+    {
+        var item = new AllowedAction("Label", action, JsonSerializer.Deserialize<JsonElement>(args));
+        Assert.Throws<ArgumentException>(() => ShapeDecisionService.Validate(item));
+    }
+
+    [Theory]
+    [InlineData("text.set", "text", "Local title")]
+    [InlineData("shape.set-alt-text", "altText", "Local description")]
+    [InlineData("shape.set-fill", "colorHex", "#00aACC")]
+    public async Task AllowedRunDispatchesOnlyTheApprovedOperation(string action, string key, string value)
+    {
+        var args = JsonSerializer.SerializeToElement(new Dictionary<string, object>
+        {
+            ["pageIndex"] = 3,
+            ["shapeName"] = "Rectangle.7",
+            [key] = value
+        });
+        var item = new AllowedAction("Public label", action, args);
+        ShapeDecisionService.Validate(item);
+        using var cancellation = new CancellationTokenSource();
+
+        var result = await ShapeDecisionService.ExecuteAsync(item, (command, sent, token) =>
+        {
+            Assert.Equal(action, command);
+            Assert.True(JsonElement.DeepEquals(args, JsonSerializer.SerializeToElement(sent)));
+            Assert.Equal(cancellation.Token, token);
+            return Task.FromResult(new ServiceResponse { Success = true, Result = """{"success":true,"message":"Done"}""" });
+        }, cancellation.Token);
+
+        Assert.Equal("Done", Assert.IsType<OperationResult>(result).Message);
+    }
+
+    [Fact]
+    public async Task AllowedRunTreatsAnUnsuccessfulOperationAsFailureEvenWhenTransportSucceeded()
+    {
+        var item = new AllowedAction("Set title", "text.set",
+            JsonSerializer.SerializeToElement(new { pageIndex = 1, shapeName = "Rectangle.2", text = "Start" }));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => ShapeDecisionService.ExecuteAsync(
+            item,
+            (_, _, _) => Task.FromResult(new ServiceResponse
+            {
+                Success = true,
+                Result = """{"success":false,"errorMessage":"Missing shape"}"""
+            }),
+            CancellationToken.None));
+
+        Assert.Equal("Missing shape", error.Message);
     }
 
     private static PageListResult TwoPages() => new()

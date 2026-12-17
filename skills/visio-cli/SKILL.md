@@ -29,6 +29,10 @@ Add `--model`, `--account` or `--escalate` to `choose`, `run` or `verify` to ove
 For several edits in sequence, `visiocli -q run -s <id> --goal "<goal>" --step "<text>" [--step ...]` (or `--steps-json <file|->`, same shape as `--steps`, 1-20 steps) observes the pages, picks a page and action and executes each step with its args; only use it when the user requested the edits. Check `outcome` (`completed`, `abstained`, `stuck`, `stale`, `failed`) and each step's `result`/`error`.
 To confirm the page list afterwards, `visiocli -q verify -s <id> --expect "<expectation>"` returns `verified`, `not-verified` or `uncertain`. Both exit 0 for every outcome.
 
+### Ordering approved shape edits
+
+Instead of steps, use `visiocli -q run -s <id> --goal "<public goal>" --allowed '[{"label":"Label the start","action":"text.set","args":{"pageIndex":1,"shapeName":"Rectangle.1","text":"Start"}}]'` only for user-approved edits on known shapes. Supply 1-20 distinct edits with unique public labels (1-200 characters). Exact args: positive `pageIndex`, exact `shapeName` and non-blank `text` (`text.set`), `altText` (`shape.set-alt-text`) or `colorHex` (`shape.set-fill`, `#RRGGBB`). All are validated first; no discovery. Keep identifiers and values in `args`: only the goal, labels, action names and completion history reach the decision model. Cloud use still requires `--allow-cloud`. The model chooses whole edits at most once each and may finish early; check `completedSteps` and `steps` before continuing.
+
 ## Workflow Checklist
 
 | Step | Command | When |

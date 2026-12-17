@@ -109,7 +109,7 @@ internal sealed class Program
                 .WithDescription("Suggest a page and action for a goal, or resolve and optionally execute multiple plan steps.");
 
             config.AddCommand<RunCommand>("run")
-                .WithDescription("Run 1-20 steps one at a time: observe the pages, pick a page and page action, execute it with the step's args.");
+                .WithDescription("Execute 1-20 ordered page steps or let the model order approved shape edits with --allowed.");
 
             config.AddCommand<VerifyCommand>("verify")
                 .WithDescription("Check whether an expectation holds for the current page list (verified, not-verified or uncertain).");
