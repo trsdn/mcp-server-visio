@@ -81,7 +81,8 @@ public class McpServerIntegrationTests(ITestOutputHelper output) : IAsyncLifetim
         // audit-core-coverage.ps1 reported "100% coverage" on zero discovered methods for exactly
         // this reason (#15); this gate will not repeat it.
         Assert.NotEmpty(names);
-        foreach (var anchor in new[] { "file", "page", "shape", "text", "cell" })
+        // vba was intentionally added to the public surface in b4b43d9.
+        foreach (var anchor in new[] { "file", "page", "shape", "text", "cell", "vba" })
         {
             Assert.Contains(anchor, names);
         }
@@ -89,13 +90,7 @@ public class McpServerIntegrationTests(ITestOutputHelper output) : IAsyncLifetim
         return names;
     }
 
-    private static readonly HashSet<string> HiddenLegacyToolNames =
-    [
-        // hyperlink was reimplemented on Shape.Hyperlinks in #35 and master on Document.Masters
-        // in #34; both are public. accessibility was deleted in #77 and tag in #116. Headerfooter,
-        // printoptions and image were ported in #63, #65 and #64 respectively.
-        "vba"
-    ];
+    private static readonly HashSet<string> HiddenLegacyToolNames = [];
 
     /// <summary>
     /// Setup: Create MCP server with DI and connect client via in-memory pipes.

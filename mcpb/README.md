@@ -18,7 +18,7 @@ format:
   installed on your machine
 - **Watch it work** — ask to see Visio and follow along side by side with Claude
 
-**22 tools with 218 actions**.
+**23 tools with 223 actions**.
 
 ## Requirements
 

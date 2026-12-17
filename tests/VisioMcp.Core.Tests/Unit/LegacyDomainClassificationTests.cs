@@ -82,7 +82,7 @@ public class LegacyDomainClassificationTests
     {
         var rows = ParseClassificationTable();
 
-        Assert.NotEmpty(rows);
+        Assert.Equal(rows.Count, rows.Select(row => row.Domain).Distinct(StringComparer.Ordinal).Count());
 
         foreach (var row in rows)
         {
@@ -116,7 +116,7 @@ public class LegacyDomainClassificationTests
     {
         var assembly = typeof(McpToolAttribute).Assembly;
 
-        var domains = assembly
+        var tools = assembly
             .GetTypes()
             .Where(t => t.IsInterface)
             .Select(t => new
@@ -124,15 +124,15 @@ public class LegacyDomainClassificationTests
                 Category = t.GetCustomAttribute<ServiceCategoryAttribute>(),
                 Tool = t.GetCustomAttribute<McpToolAttribute>()
             })
-            .Where(x => x.Category is not null && x.Tool is not null && !x.Tool!.PublicSurface)
+            .Where(x => x.Category is not null && x.Tool is not null)
+            .ToArray();
+
+        // Discovery must still find tools even when the last legacy domain has shipped.
+        Assert.NotEmpty(tools);
+
+        return tools.Where(x => !x.Tool!.PublicSurface)
             .Select(x => x.Category!.Category)
             .ToHashSet(StringComparer.Ordinal);
-
-        // A discovery routine that finds nothing must fail loudly rather than vacuously pass — the
-        // exact failure mode audit-core-coverage.ps1 shipped with (#15).
-        Assert.NotEmpty(domains);
-
-        return domains;
     }
 
     private static List<ClassificationRow> ParseClassificationTable()
@@ -152,6 +152,7 @@ public class LegacyDomainClassificationTests
             + "guessing at heading text.");
 
         var block = content[(begin + TableBeginMarker.Length)..end];
+        Assert.Contains("| Domain | Disposition | Owner | Visio evidence | Tracking |", block);
 
         var rows = new List<ClassificationRow>();
 
@@ -166,8 +167,8 @@ public class LegacyDomainClassificationTests
 
             var cells = line.Trim('|').Split('|').Select(c => c.Trim()).ToArray();
 
-            // Header row, alignment row, and anything malformed are skipped rather than parsed.
-            if (cells.Length < 5 || cells[0].Length == 0 || cells[0].StartsWith("---", StringComparison.Ordinal))
+            Assert.True(cells.Length >= 5 && cells[0].Length > 0, $"Malformed classification row: {line}");
+            if (cells[0].StartsWith("---", StringComparison.Ordinal))
             {
                 continue;
             }

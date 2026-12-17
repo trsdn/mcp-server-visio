@@ -25,6 +25,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Persistent CLI batch RPC connection**: `visiocli batch` now reuses a single named-pipe
+  connection and StreamJsonRpc proxy for its sequential commands. A transport failure
+  stops the batch without replaying the ambiguous command; single-command invocations
+  retain their existing connection behavior.
 - **`datarecordset` and `validation` public domains** (#127). Live Visio probes confirmed both
   edition-dependent COM features work on the available Visio 16.0 install: ADO XML import created a
   data recordset, `LinkToData` linked a shape to a row, and a generated validation rule set produced
