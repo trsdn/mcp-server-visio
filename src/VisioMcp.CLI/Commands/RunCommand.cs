@@ -1,3 +1,4 @@
+using VisioMcp.CLI.Infrastructure;
 using System.ComponentModel;
 using System.Text.Json;
 using LocalDecisions;
@@ -37,13 +38,13 @@ internal sealed class RunCommand : AsyncCommand<RunCommand.Settings>
                     settings.Goal, allowed, ExecuteActionAsync, settings.AllowCloud, settings.Threshold, cancellationToken)
                 : await PageDecisionService.RunAsync(
                     settings.Goal,
-                    ResolveSteps(settings.Steps, settings.StepsJson, Console.In),
+                    ResolveSteps(settings.Steps, settings.StepsJson, FastInvocation.Input),
                     token => DecisionCommandSupport.ReadPagesAsync(settings.SessionId, token),
                     ExecuteActionAsync,
                     settings.AllowCloud,
                     settings.Threshold,
                     cancellationToken);
-            Console.WriteLine(JsonSerializer.Serialize(result, ServiceProtocol.JsonOptions));
+            FastInvocation.Output.WriteLine(JsonSerializer.Serialize(result, ServiceProtocol.JsonOptions));
             return 0;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -62,11 +63,12 @@ internal sealed class RunCommand : AsyncCommand<RunCommand.Settings>
         var result = new List<string>(args.Length);
         for (var i = 0; i < args.Length; i++)
         {
-            if (string.Equals(args[i], StepsJsonOption, StringComparison.OrdinalIgnoreCase)
+            if ((string.Equals(args[i], StepsJsonOption, StringComparison.OrdinalIgnoreCase)
+                || args[0] == "batch" && args[i] is "--input" or "-i")
                 && i + 1 < args.Length
                 && args[i + 1] == "-")
             {
-                result.Add($"{StepsJsonOption}=-");
+                result.Add(args[0] == "batch" ? "--input=-" : $"{StepsJsonOption}=-");
                 i++;
                 continue;
             }

@@ -8,6 +8,29 @@
 
 > Install `VisioMcp.CLI` for the CLI surface. Install `VisioMcp.McpServer` separately when you also want the MCP server surface.
 
+## Optional local NativeAOT launcher
+
+With the matching managed `visiocli.exe` on PATH, .NET 10 SDK and Windows C++ build tools,
+run `.\scripts\Install-FastCli.ps1` from the checkout. It installs `visiocli-fast.exe` beside the CLI.
+Use `visiocli-fast -q session list`, `session open|create|save|close`, `choose`, `run` (including
+`--allowed`), `verify` or `batch` (stdin, `--input`, `--stop-on-error`). The warm daemon runs the
+existing command handlers. Decision settings and cloud consent still apply.
+
+Set `VisioMcp_CLI_TRACE=1` to see the route on stderr. Cold/incompatible daemons, changed decision
+settings, process-local `env:` authentication, help and unsupported commands use the managed CLI before stdin is read. The fast path
+buffers output until completion; use the managed CLI for streaming or large batches (63 MiB encoded
+request, 256 MiB reply). A lost reply is not retried: inspect state before resubmitting any write.
+
+Windows x64 Release, managed .NET 9 vs .NET 10 NativeAOT, private headless service with no
+drawings, Visio or model. Process launch to exit, median / nearest-rank p95 in ms, 24
+alternating pairs per row after one excluded warm-up pair. Exit, stderr and JSON matched apart
+from route trace.
+
+| Workload | Managed | Native |
+| --- | ---: | ---: |
+| `-q session list` | 470.79 / 486.60 | 65.14 / 68.75 |
+| `-q batch --stop-on-error`, five `session.list` lines on stdin | 520.16 / 532.61 | 64.68 / 67.47 |
+
 ## Best for
 
 - coding agents that prefer compact CLI help over large MCP schemas

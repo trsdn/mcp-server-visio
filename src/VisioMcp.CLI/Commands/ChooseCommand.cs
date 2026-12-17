@@ -1,3 +1,4 @@
+using VisioMcp.CLI.Infrastructure;
 using System.ComponentModel;
 using System.Text.Json;
 using LocalDecisions;
@@ -32,7 +33,7 @@ internal sealed class ChooseCommand : AsyncCommand<ChooseCommand.Settings>
                     settings.AllowCloud,
                     settings.Threshold,
                     cancellationToken);
-                Console.WriteLine(JsonSerializer.Serialize(suggestion, ServiceProtocol.JsonOptions));
+                FastInvocation.Output.WriteLine(JsonSerializer.Serialize(suggestion, ServiceProtocol.JsonOptions));
             }
             else
             {
@@ -47,7 +48,7 @@ internal sealed class ChooseCommand : AsyncCommand<ChooseCommand.Settings>
                     settings.Execute,
                     ExecuteActionAsync,
                     cancellationToken);
-                Console.WriteLine(JsonSerializer.Serialize(suggestion, ServiceProtocol.JsonOptions));
+                FastInvocation.Output.WriteLine(JsonSerializer.Serialize(suggestion, ServiceProtocol.JsonOptions));
                 return suggestion.Steps.Any(step => step.Error is not null) ? 1 : 0;
             }
 

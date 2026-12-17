@@ -3,7 +3,6 @@ using System.Text.Json;
 using VisioMcp.CLI.Infrastructure;
 using VisioMcp.Core.Commands.File;
 using VisioMcp.Service;
-using Spectre.Console;
 using Spectre.Console.Cli;
 
 namespace VisioMcp.CLI.Commands;
@@ -18,7 +17,7 @@ internal sealed class SessionCreateCommand : AsyncCommand<SessionCreateCommand.S
     {
         if (string.IsNullOrWhiteSpace(settings.FilePath))
         {
-            AnsiConsole.MarkupLine("[red]File path is required.[/]");
+            FastInvocation.MarkupLine("[red]File path is required.[/]");
             return 1;
         }
 
@@ -38,12 +37,12 @@ internal sealed class SessionCreateCommand : AsyncCommand<SessionCreateCommand.S
 
         if (response.Success)
         {
-            Console.WriteLine(response.Result);
+            FastInvocation.Output.WriteLine(response.Result);
             return 0;
         }
         else
         {
-            Console.WriteLine(JsonSerializer.Serialize(new { success = false, error = response.ErrorMessage }, ServiceProtocol.JsonOptions));
+            FastInvocation.Output.WriteLine(JsonSerializer.Serialize(new { success = false, error = response.ErrorMessage }, ServiceProtocol.JsonOptions));
             return 1;
         }
     }
@@ -78,7 +77,7 @@ internal sealed class SessionOpenCommand : AsyncCommand<SessionOpenCommand.Setti
     {
         if (string.IsNullOrWhiteSpace(settings.FilePath))
         {
-            AnsiConsole.MarkupLine("[red]File path is required.[/]");
+            FastInvocation.MarkupLine("[red]File path is required.[/]");
             return 1;
         }
 
@@ -98,12 +97,12 @@ internal sealed class SessionOpenCommand : AsyncCommand<SessionOpenCommand.Setti
 
         if (response.Success)
         {
-            Console.WriteLine(response.Result);
+            FastInvocation.Output.WriteLine(response.Result);
             return 0;
         }
         else
         {
-            Console.WriteLine(JsonSerializer.Serialize(new { success = false, error = response.ErrorMessage }, ServiceProtocol.JsonOptions));
+            FastInvocation.Output.WriteLine(JsonSerializer.Serialize(new { success = false, error = response.ErrorMessage }, ServiceProtocol.JsonOptions));
             return 1;
         }
     }
@@ -142,7 +141,7 @@ internal sealed class SessionCloseCommand : AsyncCommand<SessionCloseCommand.Set
 
         if (string.IsNullOrWhiteSpace(sessionId))
         {
-            AnsiConsole.MarkupLine("[red]Session ID is required.[/]");
+            FastInvocation.MarkupLine("[red]Session ID is required.[/]");
             return 1;
         }
 
@@ -158,12 +157,12 @@ internal sealed class SessionCloseCommand : AsyncCommand<SessionCloseCommand.Set
 
         if (response.Success)
         {
-            Console.WriteLine(JsonSerializer.Serialize(new { success = true, message = save ? "Session closed and saved." : "Session closed." }, ServiceProtocol.JsonOptions));
+            FastInvocation.Output.WriteLine(JsonSerializer.Serialize(new { success = true, message = save ? "Session closed and saved." : "Session closed." }, ServiceProtocol.JsonOptions));
             return 0;
         }
         else
         {
-            Console.WriteLine(JsonSerializer.Serialize(new { success = false, error = response.ErrorMessage }, ServiceProtocol.JsonOptions));
+            FastInvocation.Output.WriteLine(JsonSerializer.Serialize(new { success = false, error = response.ErrorMessage }, ServiceProtocol.JsonOptions));
             return 1;
         }
     }
@@ -218,32 +217,33 @@ internal sealed class SessionListCommand : AsyncCommand
     public override async Task<int> ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
         var pipeName = DaemonAutoStart.GetPipeName();
-        if (!DaemonAutoStart.PipeExists(pipeName))
+        using var local = FastInvocation.Connect();
+        if (local is null && !DaemonAutoStart.PipeExists(pipeName))
         {
-            Console.WriteLine(JsonSerializer.Serialize(new { sessions = Array.Empty<object>() }, ServiceProtocol.JsonOptions));
+            FastInvocation.Output.WriteLine(JsonSerializer.Serialize(new { sessions = Array.Empty<object>() }, ServiceProtocol.JsonOptions));
             return 0;
         }
 
-        using var client = new ServiceClient(pipeName, connectTimeout: TimeSpan.FromSeconds(2));
+        using var client = local ?? new ServiceClient(pipeName, connectTimeout: TimeSpan.FromSeconds(2));
 
         try
         {
             var response = await client.SendAsync(new ServiceRequest { Command = "session.list" }, cancellationToken);
             if (response.Success)
             {
-                Console.WriteLine(response.Result);
+                FastInvocation.Output.WriteLine(response.Result);
                 return 0;
             }
             else
             {
-                Console.WriteLine(JsonSerializer.Serialize(new { success = false, error = response.ErrorMessage }, ServiceProtocol.JsonOptions));
+                FastInvocation.Output.WriteLine(JsonSerializer.Serialize(new { success = false, error = response.ErrorMessage }, ServiceProtocol.JsonOptions));
                 return 1;
             }
         }
         catch (Exception)
         {
             // Daemon not running — no sessions
-            Console.WriteLine(JsonSerializer.Serialize(new { sessions = Array.Empty<object>() }, ServiceProtocol.JsonOptions));
+            FastInvocation.Output.WriteLine(JsonSerializer.Serialize(new { sessions = Array.Empty<object>() }, ServiceProtocol.JsonOptions));
             return 0;
         }
     }
@@ -259,7 +259,7 @@ internal sealed class SessionSaveCommand : AsyncCommand<SessionSaveCommand.Setti
 
         if (string.IsNullOrWhiteSpace(sessionId))
         {
-            AnsiConsole.MarkupLine("[red]Session ID is required.[/]");
+            FastInvocation.MarkupLine("[red]Session ID is required.[/]");
             return 1;
         }
 
@@ -272,12 +272,12 @@ internal sealed class SessionSaveCommand : AsyncCommand<SessionSaveCommand.Setti
 
         if (response.Success)
         {
-            Console.WriteLine(JsonSerializer.Serialize(new { success = true, message = "Session saved." }, ServiceProtocol.JsonOptions));
+            FastInvocation.Output.WriteLine(JsonSerializer.Serialize(new { success = true, message = "Session saved." }, ServiceProtocol.JsonOptions));
             return 0;
         }
         else
         {
-            Console.WriteLine(JsonSerializer.Serialize(new { success = false, error = response.ErrorMessage }, ServiceProtocol.JsonOptions));
+            FastInvocation.Output.WriteLine(JsonSerializer.Serialize(new { success = false, error = response.ErrorMessage }, ServiceProtocol.JsonOptions));
             return 1;
         }
     }
@@ -300,13 +300,13 @@ internal sealed class SessionTestCommand : Command<SessionTestCommand.Settings>
     {
         if (string.IsNullOrWhiteSpace(settings.FilePath))
         {
-            AnsiConsole.MarkupLine("[red]File path is required.[/]");
+            FastInvocation.MarkupLine("[red]File path is required.[/]");
             return 1;
         }
 
         var info = new FileCommands().Test(settings.FilePath);
 
-        Console.WriteLine(JsonSerializer.Serialize(new
+        FastInvocation.Output.WriteLine(JsonSerializer.Serialize(new
         {
             success = info.Success,
             exists = info.Exists,

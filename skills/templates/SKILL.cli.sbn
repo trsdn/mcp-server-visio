@@ -16,6 +16,8 @@ description: >
 - Uses COM interop — does NOT work on macOS or Linux
 - Install: `dotnet tool install --global VisioMcp.CLI`
 
+When installed, prefer `visiocli-fast -q` for warm session open/create/list/save/close, batch (stdin or `--input`), choose, run and verify. Use `visiocli` for live progress, large batches and discovery. Never retry a write after a lost reply.
+
 ## Choosing a page
 
 Use a known page directly. For an ambiguous page, prefer one

@@ -39,7 +39,7 @@ internal static class DecisionCommandSupport
 {
     internal static int WriteError(string message)
     {
-        Console.WriteLine(JsonSerializer.Serialize(
+        FastInvocation.Output.WriteLine(JsonSerializer.Serialize(
             new { success = false, error = message },
             ServiceProtocol.JsonOptions));
         return 1;

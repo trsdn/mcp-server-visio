@@ -122,7 +122,7 @@ internal sealed class BatchCommand : AsyncCommand<BatchCommand.Settings>
                 Error = response.ErrorMessage
             };
 
-            Console.WriteLine(JsonSerializer.Serialize(output, BatchJsonOptions));
+            FastInvocation.Output.WriteLine(JsonSerializer.Serialize(output, BatchJsonOptions));
 
             if (!response.Success)
             {
@@ -145,7 +145,7 @@ internal sealed class BatchCommand : AsyncCommand<BatchCommand.Settings>
         if (string.IsNullOrEmpty(inputFile) || inputFile == "-")
         {
             // Read from stdin
-            content = await Console.In.ReadToEndAsync(cancellationToken);
+            content = await FastInvocation.Input.ReadToEndAsync(cancellationToken);
         }
         else
         {
@@ -233,7 +233,7 @@ internal sealed class BatchCommand : AsyncCommand<BatchCommand.Settings>
 
     private static void WriteError(string message)
     {
-        Console.Error.WriteLine(JsonSerializer.Serialize(new { success = false, error = message }, ServiceProtocol.JsonOptions));
+        FastInvocation.Error.WriteLine(JsonSerializer.Serialize(new { success = false, error = message }, ServiceProtocol.JsonOptions));
     }
 
     // JSON options for batch I/O — camelCase, skip nulls for clean output

@@ -105,6 +105,8 @@ public sealed class VisioMcpService : IDisposable
     /// </summary>
     internal void RecordActivity() => _lastActivityTime = DateTime.UtcNow;
 
+    internal Func<string[], string, Func<ServiceRequest, Task<ServiceResponse>>, CancellationToken, Task<string[]>>? FastCli { get; init; }
+
     private async Task RunPipeServerAsync(CancellationToken cancellationToken)
     {
         // Use a semaphore to limit concurrent connections (prevents resource exhaustion)
@@ -144,7 +146,11 @@ public sealed class VisioMcpService : IDisposable
                     try
                     {
                         var rpcTarget = new DaemonRpcTarget(this);
-                        using var rpc = JsonRpc.Attach(clientServer, rpcTarget);
+                        using var rpc = new JsonRpc(clientServer, clientServer, rpcTarget)
+                        {
+                            CancelLocallyInvokedMethodsWhenConnectionIsClosed = true
+                        };
+                        rpc.StartListening();
                         await rpc.Completion; // Waits until client disconnects
                     }
                     finally

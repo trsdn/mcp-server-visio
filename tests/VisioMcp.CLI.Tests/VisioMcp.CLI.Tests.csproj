@@ -35,6 +35,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\VisioMcp.CLI.Native\FastClient.cs" Link="Unit\FastClient.cs" />
     <Compile Include="..\VisioMcp.Core.Tests\Helpers\TempDirectoryFixture.cs" Link="Helpers\TempDirectoryFixture.cs" />
   </ItemGroup>
 
