@@ -402,7 +402,7 @@ internal sealed class Program
             daemonMutex.Dispose();
             return 0;
         }
-        var service = new Service.VisioMcpService();
+        var service = new Service.VisioMcpService { FastCli = FastInvocation.RunAsync };
 
         // Capture the UI synchronization context after Application starts
         SynchronizationContext? uiContext = null;

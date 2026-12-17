@@ -37,6 +37,7 @@
   <!-- Allow CLI and MCP Server tests to access internals -->
   <ItemGroup>
     <InternalsVisibleTo Include="VisioMcp.CLI" />
+    <InternalsVisibleTo Include="visiocli" />
     <InternalsVisibleTo Include="VisioMcp.McpServer" />
     <InternalsVisibleTo Include="VisioMcp.CLI.Tests" />
     <InternalsVisibleTo Include="VisioMcp.McpServer.Tests" />

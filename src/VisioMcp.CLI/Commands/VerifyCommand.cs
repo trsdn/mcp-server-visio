@@ -1,3 +1,4 @@
+using VisioMcp.CLI.Infrastructure;
 using System.ComponentModel;
 using System.Text.Json;
 using LocalDecisions;
@@ -30,7 +31,7 @@ internal sealed class VerifyCommand : AsyncCommand<VerifyCommand.Settings>
                 settings.AllowCloud,
                 settings.Threshold,
                 cancellationToken);
-            Console.WriteLine(JsonSerializer.Serialize(result, ServiceProtocol.JsonOptions));
+            FastInvocation.Output.WriteLine(JsonSerializer.Serialize(result, ServiceProtocol.JsonOptions));
             return 0;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
