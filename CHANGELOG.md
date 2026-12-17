@@ -25,6 +25,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Bounded shape edits**: `visiocli run --allowed` and `visio_run` with `allowed` let the model
+  order 1-20 approved `text.set`, `shape.set-alt-text` and `shape.set-fill` operations instead of
+  page steps. All edits are validated first. No discovery is performed; targets, values and results
+  stay out of the decision request. Existing decision settings and cloud consent apply.
 - **Decision parity: `run`, `verify` and per-request overrides**. `visiocli run` / `visio_run` run 1-20
   steps one at a time (observe the page list, pick a page and page action, execute with the step's
   args); `visiocli verify` / `visio_verify` check an expectation against the page list. `choose`,

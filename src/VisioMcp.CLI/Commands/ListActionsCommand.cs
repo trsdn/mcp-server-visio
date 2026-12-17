@@ -58,7 +58,7 @@ internal sealed class ListActionsCommand : Command<ListActionsCommand.Settings>
             decisions = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["choose"] = "choose -s <id> --goal <GOAL> [--steps <JSON> [--execute]] [--allow-cloud] [--threshold 0.75] [--model] [--account] [--escalate]",
-                ["run"] = "run -s <id> --goal <GOAL> (--step <TEXT> [--step ...] | --steps-json <FILE|->) [--allow-cloud] [--threshold 0.75] [--model] [--account] [--escalate]",
+                ["run"] = "run -s <id> --goal <GOAL> (--step <TEXT> [--step ...] | --steps-json <FILE|-> | --allowed <JSON>) [--allow-cloud] [--threshold 0.75] [--model] [--account] [--escalate]",
                 ["verify"] = "verify -s <id> --expect <TEXT> [--allow-cloud] [--threshold 0.75] [--model] [--account] [--escalate]",
                 ["decision set"] = DecisionCommand.SetUsage
             },

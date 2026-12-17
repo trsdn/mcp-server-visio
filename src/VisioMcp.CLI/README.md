@@ -82,17 +82,25 @@ result is reported as unknown, the command is not replayed, and the transport is
 Cancellation closes the batch connection and propagates to the caller; a request already
 sent when cancellation occurs has an unknown outcome.
 
-## Page selection
+## Page selection and bounded shape edits
 
 With `VISIOMCP_DECISIONS=on`, run `visiocli -q choose -s <id> --goal "Read the network page" --allow-cloud`.
 Plan `--steps` accepts 1-10 strings or `{ "text": "...", "args": { ... } }` objects (step text is 1-200 characters). Only text is sent to the model. Add `--execute` to execute the plan only when every step is selected and its arguments validate; otherwise nothing executes and the invalid or abstained step reports an error. The first failure during execution stops later steps. Each selected page is re-resolved by ID or name immediately before its action, so page indexes shifted by an earlier delete stay correct. Supply action parameters such as `{"name":"Final"}` for `page.set-name`; do not provide `pageIndex`. Results include model/token/escalation data and per-step execution details. Cloud consent is still required for approved goals and page labels.
 
 Manage settings with `visiocli decision status|enable|disable|reset|set [--preset ms11|luna] [--endpoint URL] [--format FORMAT] [--model MODEL] [--auth AUTH] [--account GH_LOGIN] [--escalate auto|luna|ms11|none|MODEL]`. `decision set` with no options prints its usage and saves nothing. The settings are stored at `%APPDATA%\visiomcp\decision.json` unless `VISIOMCP_DECISION_CONFIG` overrides the path.
-Drawings over 50 pages are rejected rather than silently ignoring later pages.
+Page selection rejects drawings over 50 pages rather than silently ignoring later pages.
 
 `choose`, `run` and `verify` accept `--model`, `--account` and `--escalate` to override the settings for that request only; results include `timingsMs`.
 `visiocli -q run -s <id> --goal "Tidy the diagram" --step "Lay out the network page" --step "Rename the draft page"` runs 1-20 steps one at a time (observe the page list, pick a page and page action, execute it with the step's args). `--steps-json <file|->` takes the same JSON array as `choose --steps`. Outcomes: `completed`, `abstained`, `stuck`, `stale`, `failed`.
 `visiocli -q verify -s <id> --expect "a page named Network exists"` returns `verified`, `not-verified` or `uncertain` for the current page names and shape counts. Both exit 0 for every outcome and 1 only on errors.
+
+For approved shape edits, use inline `--allowed` **instead of** `--step` or `--steps-json`:
+
+```powershell
+visiocli -q run -s <id> --goal "Label the start" --allowed '[{"label":"Set the start label","action":"text.set","args":{"pageIndex":1,"shapeName":"Rectangle.1","text":"Start"}}]'
+```
+
+Provide 1-20 distinct operations with unique public labels (1-200 characters). Use exactly a positive integer `pageIndex`, the exact `shapeName` and one non-blank string: `text` (`text.set`), `altText` (`shape.set-alt-text`) or `colorHex` (`shape.set-fill`, `#RRGGBB`). All arguments are checked before execution; there is no page or shape discovery. Only the goal, labels, action names and completion history reach the decision model; keep private data in `args`. Cloud endpoints still require `--allow-cloud`. The model chooses complete operations in any order, at most once each, and may finish early. Check `completedSteps` and `steps`; earlier edits are not rolled back.
 
 ## Notes
 

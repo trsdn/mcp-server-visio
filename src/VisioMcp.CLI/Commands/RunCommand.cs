@@ -8,8 +8,8 @@ using VisioMcp.Service.Decisions;
 namespace VisioMcp.CLI.Commands;
 
 /// <summary>
-/// Runs 1-20 caller-written steps: each step observes the current page list, picks one page and page action, and
-/// executes it with the step's args. Every outcome exits 0; only errors exit 1.
+/// Runs ordered page steps or lets the model order complete, approved shape edits.
+/// Every outcome exits 0; only errors exit 1.
 /// </summary>
 internal sealed class RunCommand : AsyncCommand<RunCommand.Settings>
 {
@@ -25,16 +25,24 @@ internal sealed class RunCommand : AsyncCommand<RunCommand.Settings>
 
         try
         {
-            var steps = ResolveSteps(settings.Steps, settings.StepsJson, Console.In);
+            if (settings.Allowed is not null && (settings.Steps is { Length: > 0 } || settings.StepsJson is not null))
+                throw new ArgumentException("Use --allowed instead of --step or --steps-json, not together.");
+
+            Task<ServiceResponse> ExecuteActionAsync(string command, IReadOnlyDictionary<string, JsonElement> args, CancellationToken token) =>
+                DecisionCommandSupport.ExecuteActionAsync(settings.SessionId, command, args, token);
+
             using var scope = LocalDecision.Override(settings.Model, settings.Account, settings.Escalate);
-            var result = await PageDecisionService.RunAsync(
-                settings.Goal,
-                steps,
-                token => DecisionCommandSupport.ReadPagesAsync(settings.SessionId, token),
-                (command, args, token) => DecisionCommandSupport.ExecuteActionAsync(settings.SessionId, command, args, token),
-                settings.AllowCloud,
-                settings.Threshold,
-                cancellationToken);
+            var result = settings.Allowed is { } allowed
+                ? await ShapeDecisionService.RunAllowedAsync(
+                    settings.Goal, allowed, ExecuteActionAsync, settings.AllowCloud, settings.Threshold, cancellationToken)
+                : await PageDecisionService.RunAsync(
+                    settings.Goal,
+                    ResolveSteps(settings.Steps, settings.StepsJson, Console.In),
+                    token => DecisionCommandSupport.ReadPagesAsync(settings.SessionId, token),
+                    ExecuteActionAsync,
+                    settings.AllowCloud,
+                    settings.Threshold,
+                    cancellationToken);
             Console.WriteLine(JsonSerializer.Serialize(result, ServiceProtocol.JsonOptions));
             return 0;
         }
@@ -86,7 +94,7 @@ internal sealed class RunCommand : AsyncCommand<RunCommand.Settings>
         }
 
         if (!hasSteps)
-            throw new ArgumentException($"Provide 1-{LocalDecision.MaxRunSteps} steps with --step <TEXT> or --steps-json <FILE|->.");
+            throw new ArgumentException($"Provide 1-{LocalDecision.MaxRunSteps} steps with --step <TEXT> or --steps-json <FILE|->, or use --allowed <JSON>.");
 
         var result = steps!.Select(text => new PageDecisionStepInput(text)).ToArray();
         PageDecisionService.ValidateRunSteps(result);
@@ -131,5 +139,9 @@ internal sealed class RunCommand : AsyncCommand<RunCommand.Settings>
         [CommandOption("--steps-json <FILE>")]
         [Description("JSON file, or - for stdin, with 1-20 strings or {text,args} objects; args are page action parameters validated like choose (never pageIndex)")]
         public string? StepsJson { get; init; }
+
+        [CommandOption("--allowed <JSON>")]
+        [Description("Instead of steps, let the model order 1-20 approved {label,action,args} edits. Use public labels; local args: pageIndex, shapeName and text (text.set), altText (shape.set-alt-text) or colorHex (shape.set-fill, #RRGGBB).")]
+        public string? Allowed { get; init; }
     }
 }

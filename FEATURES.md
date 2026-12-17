@@ -31,6 +31,7 @@ The following domains are implemented and covered by focused validation:
 | Design guidance | Yes | Yes | Via MCP extension | Validated MVP | Nine diagram archetypes with their stencils and masters, the stencil catalog, cross-archetype patterns, colour palettes |
 | VBA | Yes | Yes | Via MCP extension | Published | List, view, import and delete modules; run macros. Requires a `.vsdm` file and VBA trust in Visio. |
 | Visible live mode | Yes | Yes | Via MCP extension | Validated | Watch Visio while automation runs |
+| Bounded shape decisions | `run --allowed` | `visio_run` with `allowed` | Via MCP extension | Unit tested | Order approved `text.set`, `shape.set-alt-text` and `shape.set-fill` operations without discovery; targets and values stay local |
 
 ## Current recommended workflow
 

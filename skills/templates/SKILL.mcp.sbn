@@ -23,6 +23,10 @@ For several requested edits in sequence, `visio_run(session_id:...,goal:...,step
 To confirm the page list afterwards, `visio_verify(session_id:...,expectation:...)` returns `verified`, `not-verified` or `uncertain`.
 `visio_choose`, `visio_run` and `visio_verify` accept optional `model` (a model id or `ms11`/`luna`), `account` and `escalate` to override the decision settings for that call only; results include `timingsMs`.
 
+### Ordering approved shape edits
+
+Instead of `steps`, use `visio_run(session_id:...,goal:...,allowed:[{"label":"Label the start","action":"text.set","args":{"pageIndex":1,"shapeName":"Rectangle.1","text":"Start"}}])` only for user-approved edits on known shapes. Supply 1-20 distinct edits with unique public labels (1-200 characters). Exact args: positive `pageIndex`, exact `shapeName` and non-blank `text` (`text.set`), `altText` (`shape.set-alt-text`) or `colorHex` (`shape.set-fill`, `#RRGGBB`). All are validated first; no discovery. Keep identifiers and values in `args`: only the goal, labels, action names and completion history reach the decision model. Cloud use still requires `allow_cloud:true`. The model chooses whole edits at most once each and may finish early; check `completedSteps` and `steps` before continuing.
+
 ## Workflow Checklist
 
 | Step | Tool | Action | When |

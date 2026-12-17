@@ -82,7 +82,7 @@ visiocli -q cell read --session <session-id> --page-index 1 --shape-name "Rectan
 visiocli -q session close --session <session-id> --save
 ```
 
-## Page decision plans
+## Page decisions and bounded shape edits
 
 `visiocli choose` and the MCP `visio_choose` tool can suggest page actions for a goal. Plans are suggestion-only by default; `--execute` / `execute=true` runs the plan only when every step is selected and its arguments validate. If any step abstains or is invalid, nothing executes and the step reports its error. During execution, the first failure stops the plan; each step reports its model, execution status, result, and error. The plan is selected against the starting document state; execution re-resolves each page by ID or name immediately before its action so deletes do not stale later page indexes.
 
@@ -95,7 +95,7 @@ visiocli -q choose -s <session-id> --goal "Update the diagram" --steps '[{"text"
 
 Steps are a JSON array of 1-10 strings or `{ "text": "...", "args": { ... } }` objects; text is 1-200 characters. Only `text` is sent to the model. `args` contains the chosen page action's real parameters (for example `name` for `page.set-name`); do not supply `pageIndex`, which is resolved from the current page list before execution. MCP accepts the same input as `steps` and uses `execute=true` to opt in.
 
-Manage local settings with `visiocli decision status|enable|disable|reset|set`; for example, `visiocli decision set --preset ms11` (or `luna`), `visiocli decision set --account <gh-login> --escalate auto`, or `visiocli decision set --endpoint http://127.0.0.1:8080/decision --format decisions --auth none`. `decision set` with no options prints its usage and saves nothing. `--escalate` accepts `auto`, `luna`, `ms11`, `none` or a model id. Optionally override settings with `VISIOMCP_DECISION_ENDPOINT`, `VISIOMCP_DECISION_MODEL`, `VISIOMCP_DECISION_FORMAT` (`systemone` or `decisions`), and `VISIOMCP_DECISION_AUTH` (`gh`, `none`, or `env:VAR`). Cloud endpoints require an explicit `--allow-cloud` CLI flag or `allow_cloud=true` MCP argument. The request context is limited to page labels and available page actions; page contents are not read by the decision model.
+Manage local settings with `visiocli decision status|enable|disable|reset|set`; for example, `visiocli decision set --preset ms11` (or `luna`), `visiocli decision set --account <gh-login> --escalate auto`, or `visiocli decision set --endpoint http://127.0.0.1:8080/decision --format decisions --auth none`. `decision set` with no options prints its usage and saves nothing. `--escalate` accepts `auto`, `luna`, `ms11`, `none` or a model id. Optionally override settings with `VISIOMCP_DECISION_ENDPOINT`, `VISIOMCP_DECISION_MODEL`, `VISIOMCP_DECISION_FORMAT` (`systemone` or `decisions`), and `VISIOMCP_DECISION_AUTH` (`gh`, `none`, or `env:VAR`). Cloud endpoints require an explicit `--allow-cloud` CLI flag or `allow_cloud=true` MCP argument. Page decisions use page labels and available page actions, not page contents.
 
 `choose`, `run` and `verify` (and `visio_choose`, `visio_run`, `visio_verify`) accept `--model` (a model id or `ms11`/`luna`), `--account` and `--escalate` (`model`, `account`, `escalate` in MCP) to override the settings for that one request. Results include `timingsMs` in milliseconds (`collect`, `decide`, `execute` when executing, `total`).
 
@@ -106,6 +106,18 @@ visiocli -q verify -s <session-id> --expect "a page named Network exists" --allo
 ```
 
 `run` executes 1-20 steps one at a time: each step reads the current page list (the same candidates as `choose`), picks one page and page action, and executes it with that step's `args` (same JSON shape and validation as `choose --steps`). The outcome is `completed`, `abstained`, `stuck` (same page and action again on an unchanged page list), `stale` (the page vanished twice) or `failed`, with `timingsMs` (`observe`, `decide`, `act`, `total`). `verify` checks an expectation against the current page names and shape counts and returns `verified`, `not-verified` or `uncertain` with `timingsMs` (`collect`, `decide`, `total`). Both exit 0 for every outcome and 1 only on errors. Visio has no native fast decision client yet; the daemon uses a StreamJsonRpc transport (trsdn/mcp-server-visio#157, trsdn/mcp-server-visio#158).
+
+### Let the model order approved shape edits
+
+Instead of steps, pass `--allowed` as inline JSON, or pass the same array as `allowed` to `visio_run` with `session_id` and `goal`. Use this only for edits the user has approved. For example, with a known shape in the current session:
+
+```powershell
+visiocli -q run -s <session-id> --goal "Label the start before highlighting it" --allowed '[{"label":"Highlight the start","action":"shape.set-fill","args":{"pageIndex":1,"shapeName":"Rectangle.1","colorHex":"#008060"}},{"label":"Label the start","action":"text.set","args":{"pageIndex":1,"shapeName":"Rectangle.1","text":"Start"}}]'
+```
+
+Supply 1-20 distinct operations with unique public labels (1-200 characters). Every `args` object must contain exactly a positive integer `pageIndex`, the exact `shapeName`, and one non-blank string: `text` for `text.set` (replaces all shape text), `altText` for `shape.set-alt-text`, or `colorHex` (`#RRGGBB`) for `shape.set-fill`. The entire list is validated before any decision or edit; no pages or shapes are enumerated.
+
+Only the goal, labels, action names and completion history go to the decision model. Keep identifiers and private values out of the goal and labels. Arguments and results stay local to the caller and Visio service. Cloud consent is still required. The model picks one complete operation at a time, never mixes targets and values, and may finish early. Check `completedSteps` and `steps` even on `completed`; a failure or abstention stops the run without undoing earlier edits.
 
 ### MCP example prompts
 
