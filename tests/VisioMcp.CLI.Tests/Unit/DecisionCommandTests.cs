@@ -64,4 +64,60 @@ public sealed class DecisionCommandTests
                 File.Delete(configPath);
         }
     }
+
+    [Fact]
+    public async Task DecisionSetAppliesPresetAndAccountAndNeverSavesWithoutOptions()
+    {
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        var configPath = Path.Combine(
+            repoRoot,
+            "tests",
+            "VisioMcp.CLI.Tests",
+            $"decision-config-{Guid.NewGuid():N}.json");
+        var environment = new Dictionary<string, string>
+        {
+            ["VISIOMCP_DECISION_CONFIG"] = configPath,
+            ["VISIOMCP_DECISIONS"] = "",
+            ["VISIOMCP_DECISION_ENDPOINT"] = "",
+            ["VISIOMCP_DECISION_FORMAT"] = "",
+            ["VISIOMCP_DECISION_MODEL"] = "",
+            ["VISIOMCP_DECISION_AUTH"] = "",
+            ["VISIOMCP_DECISION_ACCOUNT"] = "",
+            ["VISIOMCP_DECISION_ESCALATE"] = ""
+        };
+
+        try
+        {
+            var (emptyResult, empty) = await CliProcessHelper.RunJsonAsync("decision set", environmentVariables: environment);
+            Assert.Equal(1, emptyResult.ExitCode);
+            Assert.False(empty.RootElement.GetProperty("valid").GetBoolean());
+            Assert.Contains("--preset", empty.RootElement.GetProperty("usage").GetString(), StringComparison.Ordinal);
+            Assert.False(File.Exists(configPath));
+
+            foreach (var help in new[] { "decision set --help", "decision set -h" })
+            {
+                var helpResult = await CliProcessHelper.RunAsync(help, environmentVariables: environment);
+                Assert.Equal(0, helpResult.ExitCode);
+                Assert.Contains("--preset", helpResult.Stdout, StringComparison.Ordinal);
+                Assert.False(File.Exists(configPath));
+            }
+
+            var (setResult, set) = await CliProcessHelper.RunJsonAsync(
+                "decision set --preset luna --account octo-unit --escalate none",
+                environmentVariables: environment);
+            Assert.Equal(0, setResult.ExitCode);
+            Assert.True(set.RootElement.GetProperty("valid").GetBoolean());
+            Assert.Equal("decisions", set.RootElement.GetProperty("format").GetString());
+            Assert.Equal("gpt-6-luna-decisions", set.RootElement.GetProperty("model").GetString());
+            Assert.Equal("gh", set.RootElement.GetProperty("auth").GetString());
+            Assert.Equal("octo-unit", set.RootElement.GetProperty("account").GetString());
+            Assert.Equal("none", set.RootElement.GetProperty("escalate").GetString());
+            Assert.Contains("octo-unit", await File.ReadAllTextAsync(configPath), StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (File.Exists(configPath))
+                File.Delete(configPath);
+        }
+    }
 }

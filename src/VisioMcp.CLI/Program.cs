@@ -32,6 +32,7 @@ internal sealed class Program
 
         // Remove --quiet/-q from args before passing to Spectre.Console.Cli
         var filteredArgs = args.Where(arg => !QuietFlags.Contains(arg, StringComparer.OrdinalIgnoreCase)).ToArray();
+        filteredArgs = RunCommand.NormalizeStdinArguments(filteredArgs);
 
         if (filteredArgs.Length == 0)
         {
@@ -106,6 +107,12 @@ internal sealed class Program
 
             config.AddCommand<ChooseCommand>("choose")
                 .WithDescription("Suggest a page and action for a goal, or resolve and optionally execute multiple plan steps.");
+
+            config.AddCommand<RunCommand>("run")
+                .WithDescription("Run 1-20 steps one at a time: observe the pages, pick a page and page action, execute it with the step's args.");
+
+            config.AddCommand<VerifyCommand>("verify")
+                .WithDescription("Check whether an expectation holds for the current page list (verified, not-verified or uncertain).");
 
             config.AddCommand<DecisionCommand>("decision")
                 .WithDescription("Show or configure local decision settings: status, enable, disable, reset, set.");

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
@@ -22,6 +23,33 @@ public sealed record PageDecisionSuggestion(
     public bool Escalated { get; init; }
     public int InputTokens { get; init; }
     public int OutputTokens { get; init; }
+
+    /// <summary>collect (reading the page list), decide and total milliseconds.</summary>
+    public IReadOnlyDictionary<string, long> TimingsMs { get; init; } = new Dictionary<string, long>();
+}
+
+/// <summary>
+/// A <see cref="VerifyResult"/> for the current page list plus collect, decide and total milliseconds.
+/// </summary>
+public sealed record PageDecisionVerification(
+    string Outcome,
+    string Expectation,
+    double? Probability,
+    double Threshold,
+    string Model,
+    long DecisionMs)
+{
+    /// <summary>True when the escalation model answered.</summary>
+    public bool Escalated { get; init; }
+
+    /// <summary>Input tokens reported by the decision endpoint(s).</summary>
+    public int InputTokens { get; init; }
+
+    /// <summary>Output tokens reported by the decision endpoint(s).</summary>
+    public int OutputTokens { get; init; }
+
+    /// <summary>collect (reading the page list), decide and total milliseconds.</summary>
+    public IReadOnlyDictionary<string, long> TimingsMs { get; init; } = new Dictionary<string, long>();
 }
 
 public sealed record PageDecisionPlanStep(
@@ -51,6 +79,9 @@ public sealed record PageDecisionPlanSuggestion(
     public int InputTokens { get; init; }
     public int OutputTokens { get; init; }
     public bool Success { get; init; } = true;
+
+    /// <summary>collect (reading the page list), decide, execute (when executing) and total milliseconds.</summary>
+    public IReadOnlyDictionary<string, long> TimingsMs { get; init; } = new Dictionary<string, long>();
 }
 
 public sealed record PageDecisionStepInput(
@@ -68,10 +99,31 @@ public static class PageDecisionService
     public const int MaximumLabelLength = 160;
     public const string DecisionKind = "page";
 
+    /// <summary>Decision kind used when verifying an expectation against the page list.</summary>
+    public const string VerifyKind = "document";
+
+    /// <summary>Maximum expectation length accepted by verify.</summary>
+    public const int MaximumExpectationLength = 500;
+
     private static readonly IReadOnlyList<string> PageActions = ServiceRegistry.Page.ValidActions
         .Where(action => action is not "list" and not "create")
         .Select(action => $"page.{action}")
         .ToArray();
+
+    // Short meanings sent with the action labels; without them the model abstains on verbs like page.layout-page.
+    private static readonly Dictionary<string, string> DecisionActionDescriptions = new(StringComparer.Ordinal)
+    {
+        ["page.delete"] = "remove a page",
+        ["page.read"] = "read a page's shapes and content",
+        ["page.set-name"] = "rename a page",
+        ["page.layout-page"] = "automatically lay out (arrange) all shapes on a page",
+        ["page.layout-selection"] = "automatically lay out only the selected shapes",
+        ["page.incremental-layout"] = "re-layout after small changes, keeping the current arrangement",
+        ["page.set-back-page"] = "use a background page behind this page",
+        ["page.set-background"] = "turn this page into a background page",
+        ["page.read-background"] = "read which background page a page uses",
+        ["page.clear-back-page"] = "stop using a background page"
+    };
     private static readonly NullabilityInfoContext Nullability = new();
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<PageActionArgument>> PageActionArguments =
         BuildPageActionArguments();
@@ -111,7 +163,7 @@ public static class PageDecisionService
             goal,
             kind,
             readPages,
-            LocalDecision.EnsureEnabled,
+            allowCloudConsent => LocalDecision.EnsureEnabled(allowCloudConsent, prefetch: true),
             allowCloud,
             threshold,
             cancellationToken: cancellationToken);
@@ -129,23 +181,19 @@ public static class PageDecisionService
         ArgumentNullException.ThrowIfNull(readPages);
         ArgumentNullException.ThrowIfNull(ensureEnabled);
         ArgumentException.ThrowIfNullOrWhiteSpace(goal);
-        if (!double.IsFinite(threshold) || threshold is < 0.5 or > 1)
-            throw new ArgumentException("Threshold must be between 0.5 and 1.", nameof(threshold));
+        ValidateThreshold(threshold);
 
+        var total = Stopwatch.StartNew();
         ensureEnabled(allowCloud);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var response = await readPages(cancellationToken).ConfigureAwait(false);
-        if (!response.Success || string.IsNullOrWhiteSpace(response.Result))
-        {
-            throw new InvalidOperationException(response.ErrorMessage ?? "Unable to list pages for the decision.");
-        }
-
-        var pageList = JsonSerializer.Deserialize<PageListResult>(response.Result, ServiceProtocol.JsonOptions)
-            ?? throw new InvalidOperationException("The page.list response was empty.");
-        if (!pageList.Success)
-            throw new InvalidOperationException(pageList.ErrorMessage ?? "page.list returned an error.");
-        var targets = BuildTargets(pageList);
+        var timer = Stopwatch.StartNew();
+        var (pageList, targets) = await CollectAsync(
+            readPages,
+            "Unable to list pages for the decision.",
+            cancellationToken).ConfigureAwait(false);
+        var collectMs = timer.ElapsedMilliseconds;
+        timer.Restart();
         var decision = await LocalDecision.ChooseAsync(
             goal,
             kind,
@@ -153,7 +201,9 @@ public static class PageDecisionService
             PageActions,
             allowCloud,
             threshold,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+            DecisionActionDescriptions,
+            cancellationToken).ConfigureAwait(false);
+        var decideMs = timer.ElapsedMilliseconds;
 
         var selected = string.Equals(decision.Outcome, "selected", StringComparison.OrdinalIgnoreCase)
             && decision.Target is not null
@@ -183,7 +233,13 @@ public static class PageDecisionService
         {
             Escalated = decision.Escalated,
             InputTokens = decision.InputTokens,
-            OutputTokens = decision.OutputTokens
+            OutputTokens = decision.OutputTokens,
+            TimingsMs = new Dictionary<string, long>
+            {
+                ["collect"] = collectMs,
+                ["decide"] = decideMs,
+                ["total"] = total.ElapsedMilliseconds
+            }
         };
     }
 
@@ -202,7 +258,7 @@ public static class PageDecisionService
             kind,
             steps.Select(step => new PageDecisionStepInput(step)).ToArray(),
             readPages,
-            LocalDecision.EnsureEnabled,
+            allowCloudConsent => LocalDecision.EnsureEnabled(allowCloudConsent, prefetch: true),
             allowCloud,
             threshold,
             cancellationToken: cancellationToken);
@@ -223,7 +279,7 @@ public static class PageDecisionService
             kind,
             steps,
             readPages,
-            LocalDecision.EnsureEnabled,
+            allowCloudConsent => LocalDecision.EnsureEnabled(allowCloudConsent, prefetch: true),
             allowCloud,
             threshold,
             execute,
@@ -268,17 +324,21 @@ public static class PageDecisionService
         ArgumentNullException.ThrowIfNull(ensureEnabled);
         ArgumentException.ThrowIfNullOrWhiteSpace(goal);
         ValidateSteps(steps);
-        if (!double.IsFinite(threshold) || threshold is < 0.5 or > 1)
-            throw new ArgumentException("Threshold must be between 0.5 and 1.", nameof(threshold));
+        ValidateThreshold(threshold);
         if (execute && executeAction is null)
             throw new ArgumentNullException(nameof(executeAction), "An action executor is required when execute is enabled.");
 
+        var total = Stopwatch.StartNew();
         ensureEnabled(allowCloud);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var response = await readPages(cancellationToken).ConfigureAwait(false);
-        var pageList = DeserializePageList(response, "Unable to list pages for the decision.");
-        var targets = BuildTargets(pageList);
+        var timer = Stopwatch.StartNew();
+        var (pageList, targets) = await CollectAsync(
+            readPages,
+            "Unable to list pages for the decision.",
+            cancellationToken).ConfigureAwait(false);
+        var collectMs = timer.ElapsedMilliseconds;
+        timer.Restart();
         var decision = await LocalDecision.ChoosePlanAsync(
             goal,
             kind,
@@ -287,7 +347,9 @@ public static class PageDecisionService
             steps.Select(step => step.Text).ToArray(),
             allowCloud,
             threshold,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+            DecisionActionDescriptions,
+            cancellationToken).ConfigureAwait(false);
+        var decideMs = timer.ElapsedMilliseconds;
 
         var results = new List<PageDecisionPlanStep>(decision.Steps.Count);
         foreach (var step in decision.Steps)
@@ -325,8 +387,10 @@ public static class PageDecisionService
         }
 
         var executionSucceeded = true;
+        long? executeMs = null;
         if (execute)
         {
+            timer.Restart();
             for (var index = 0; index < results.Count; index++)
             {
                 if (results[index].Outcome != "selected")
@@ -397,7 +461,18 @@ public static class PageDecisionService
                     }
                 }
             }
+
+            executeMs = timer.ElapsedMilliseconds;
         }
+
+        var timings = new Dictionary<string, long>
+        {
+            ["collect"] = collectMs,
+            ["decide"] = decideMs
+        };
+        if (executeMs is { } executionMs)
+            timings["execute"] = executionMs;
+        timings["total"] = total.ElapsedMilliseconds;
 
         var selectedCount = results.Count(step => step.Outcome == "selected");
         var outcome = selectedCount == results.Count
@@ -408,8 +483,200 @@ public static class PageDecisionService
             Escalations = decision.Escalations,
             InputTokens = decision.InputTokens,
             OutputTokens = decision.OutputTokens,
-            Success = executionSucceeded
+            Success = executionSucceeded,
+            TimingsMs = timings
         };
+    }
+
+    /// <summary>
+    /// Runs caller-written steps one at a time through <see cref="LocalDecision.RunAsync"/>: each step observes the
+    /// current page list (the same candidates <c>choose</c> uses), resolves one page and page action, and executes it
+    /// like plan execution does. Arguments are validated against the chosen action before it runs.
+    /// </summary>
+    public static Task<RunResult> RunAsync(
+        string goal,
+        IReadOnlyList<PageDecisionStepInput> steps,
+        Func<CancellationToken, Task<ServiceResponse>> readPages,
+        Func<string, IReadOnlyDictionary<string, JsonElement>, CancellationToken, Task<ServiceResponse>> executeAction,
+        bool allowCloud = false,
+        double threshold = 0.75,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(
+            goal,
+            steps,
+            readPages,
+            executeAction,
+            allowCloudConsent => LocalDecision.EnsureEnabled(allowCloudConsent, prefetch: true),
+            allowCloud,
+            threshold,
+            cancellationToken);
+
+    internal static async Task<RunResult> RunAsync(
+        string goal,
+        IReadOnlyList<PageDecisionStepInput> steps,
+        Func<CancellationToken, Task<ServiceResponse>> readPages,
+        Func<string, IReadOnlyDictionary<string, JsonElement>, CancellationToken, Task<ServiceResponse>> executeAction,
+        Action<bool> ensureEnabled,
+        bool allowCloud = false,
+        double threshold = 0.75,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(readPages);
+        ArgumentNullException.ThrowIfNull(executeAction);
+        ArgumentNullException.ThrowIfNull(ensureEnabled);
+        ArgumentException.ThrowIfNullOrWhiteSpace(goal);
+        ValidateRunSteps(steps);
+        ValidateThreshold(threshold);
+
+        ensureEnabled(allowCloud);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        PageListResult? observed = null;
+        return await LocalDecision.RunAsync(
+            goal,
+            DecisionKind,
+            steps.Select(ToRunStep).ToArray(),
+            ObserveAsync,
+            (step, target, action, token) => ActAsync(ToStepInput(step), target, action, observed, readPages, executeAction, token),
+            allowCloud,
+            threshold,
+            DecisionActionDescriptions,
+            cancellationToken).ConfigureAwait(false);
+
+        async Task<RunObservation> ObserveAsync(CancellationToken token)
+        {
+            var (pages, targets) = await CollectAsync(readPages, "Unable to list pages for the run.", token).ConfigureAwait(false);
+            observed = pages;
+            return new RunObservation(targets, PageActions, BuildSignature(targets));
+        }
+    }
+
+    /// <summary>
+    /// Checks whether an expectation holds for the current page list. The observed state is the compact JSON of the
+    /// same page candidates <c>choose</c> collects; page contents are not read.
+    /// </summary>
+    public static Task<PageDecisionVerification> VerifyAsync(
+        string expectation,
+        Func<CancellationToken, Task<ServiceResponse>> readPages,
+        bool allowCloud = false,
+        double threshold = 0.75,
+        CancellationToken cancellationToken = default) =>
+        VerifyAsync(
+            expectation,
+            readPages,
+            allowCloudConsent => LocalDecision.EnsureEnabled(allowCloudConsent, prefetch: true),
+            allowCloud,
+            threshold,
+            cancellationToken);
+
+    internal static async Task<PageDecisionVerification> VerifyAsync(
+        string expectation,
+        Func<CancellationToken, Task<ServiceResponse>> readPages,
+        Action<bool> ensureEnabled,
+        bool allowCloud = false,
+        double threshold = 0.75,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(readPages);
+        ArgumentNullException.ThrowIfNull(ensureEnabled);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectation);
+        if (expectation.Length > MaximumExpectationLength)
+            throw new ArgumentException($"The expectation must be at most {MaximumExpectationLength} characters.", nameof(expectation));
+        ValidateThreshold(threshold);
+
+        var total = Stopwatch.StartNew();
+        ensureEnabled(allowCloud);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var timer = Stopwatch.StartNew();
+        var (_, targets) = await CollectAsync(
+            readPages,
+            "Unable to list pages for verification.",
+            cancellationToken).ConfigureAwait(false);
+        var observedState = BuildObservedState(targets);
+        var collectMs = timer.ElapsedMilliseconds;
+        timer.Restart();
+        var result = await LocalDecision.VerifyAsync(
+            expectation,
+            VerifyKind,
+            observedState,
+            allowCloud,
+            threshold,
+            cancellationToken).ConfigureAwait(false);
+        var decideMs = timer.ElapsedMilliseconds;
+
+        return new PageDecisionVerification(
+            result.Outcome,
+            result.Expectation,
+            result.Probability,
+            result.Threshold,
+            result.Model,
+            result.DecisionMs)
+        {
+            Escalated = result.Escalated,
+            InputTokens = result.InputTokens,
+            OutputTokens = result.OutputTokens,
+            TimingsMs = new Dictionary<string, long>
+            {
+                ["collect"] = collectMs,
+                ["decide"] = decideMs,
+                ["total"] = total.ElapsedMilliseconds
+            }
+        };
+    }
+
+    /// <summary>The run signature: the joined page labels, so an unchanged page list is detected as stuck.</summary>
+    public static string BuildSignature(IReadOnlyDictionary<string, string> targets)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        return string.Join('\n', targets.Values);
+    }
+
+    /// <summary>The compact JSON page state sent to verify: the same labels <c>choose</c> sends as targets.</summary>
+    public static string BuildObservedState(IReadOnlyDictionary<string, string> targets)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        return JsonSerializer.Serialize(new { pages = targets.Values });
+    }
+
+    private static async Task<object?> ActAsync(
+        PageDecisionStepInput step,
+        string target,
+        string action,
+        PageListResult? observed,
+        Func<CancellationToken, Task<ServiceResponse>> readPages,
+        Func<string, IReadOnlyDictionary<string, JsonElement>, CancellationToken, Task<ServiceResponse>> executeAction,
+        CancellationToken cancellationToken)
+    {
+        var actionArgs = ValidateActionArguments(step, action);
+        var selected = observed?.Pages.FirstOrDefault(page =>
+                string.Equals(page.PageIndex.ToString(CultureInfo.InvariantCulture), target, StringComparison.Ordinal))
+            ?? throw new StaleTargetException($"Page {target} is no longer in the page list.");
+
+        var currentResponse = await readPages(cancellationToken).ConfigureAwait(false);
+        var currentPages = DeserializePageList(currentResponse, "Unable to resolve the current page before execution.");
+        var currentPage = FindPage(currentPages, selected.PageId, selected.Name)
+            ?? throw new StaleTargetException($"The selected page '{SanitizeLabel(selected.Name)}' no longer exists.");
+        actionArgs["pageIndex"] = JsonSerializer.SerializeToElement(currentPage.PageIndex);
+
+        var actionResponse = await executeAction(action, actionArgs, cancellationToken).ConfigureAwait(false);
+        if (!actionResponse.Success)
+            throw new InvalidOperationException(actionResponse.ErrorMessage ?? "The page action failed.");
+        return ParseResult(actionResponse.Result);
+    }
+
+    private static RunStepInput ToRunStep(PageDecisionStepInput step) =>
+        new(step.Text, step.Args is null ? null : JsonSerializer.SerializeToElement(step.Args));
+
+    private static PageDecisionStepInput ToStepInput(RunStepInput step)
+    {
+        if (step.Args is not { ValueKind: JsonValueKind.Object } args)
+            return new PageDecisionStepInput(step.Text);
+
+        var values = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        foreach (var argument in args.EnumerateObject())
+            values[argument.Name] = argument.Value.Clone();
+        return new PageDecisionStepInput(step.Text, values);
     }
 
     public static IReadOnlyList<PageDecisionStepInput> ParseSteps(JsonElement element)
@@ -417,6 +684,46 @@ public static class PageDecisionService
         if (element.ValueKind != JsonValueKind.Array)
             throw new ArgumentException("Plan steps must be a JSON array of strings or objects.", nameof(element));
 
+        var steps = ParseStepItems(element);
+        ValidateSteps(steps);
+        return steps;
+    }
+
+    /// <summary>
+    /// Parses run steps: a JSON array of 1-20 strings or <c>{"text":"...","args":{...}}</c> objects. Arguments are
+    /// validated against the chosen page action before it runs; <c>pageIndex</c> is resolved from the chosen page.
+    /// </summary>
+    public static IReadOnlyList<PageDecisionStepInput> ParseRunSteps(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Array)
+            throw new ArgumentException("Run steps must be a JSON array of strings or objects.", nameof(element));
+
+        var steps = ParseStepItems(element);
+        ValidateRunSteps(steps);
+        return steps;
+    }
+
+    /// <summary>Validates 1-20 run steps of 1-200 characters with optional arguments (never <c>pageIndex</c>).</summary>
+    public static void ValidateRunSteps(IReadOnlyList<PageDecisionStepInput> steps)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+        if (steps.Count is < 1 or > LocalDecision.MaxRunSteps)
+        {
+            throw new ArgumentException(
+                $"Provide 1-{LocalDecision.MaxRunSteps} run steps; each must contain 1-200 characters.",
+                nameof(steps));
+        }
+
+        foreach (var step in steps)
+        {
+            if (step is null || string.IsNullOrWhiteSpace(step.Text) || step.Text.Length > 200)
+                throw new ArgumentException("Each run step must be a non-empty string of 1-200 characters.", nameof(steps));
+            ValidateArgumentsBeforeDecision(step.Args);
+        }
+    }
+
+    private static List<PageDecisionStepInput> ParseStepItems(JsonElement element)
+    {
         var steps = new List<PageDecisionStepInput>();
         foreach (var item in element.EnumerateArray())
         {
@@ -466,7 +773,6 @@ public static class PageDecisionService
             steps.Add(new PageDecisionStepInput(text, args));
         }
 
-        ValidateSteps(steps);
         return steps;
     }
 
@@ -506,19 +812,38 @@ public static class PageDecisionService
         return pageList;
     }
 
-    private static PageInfo ResolveCurrentPage(PageListResult pages, PageDecisionPlanStep step)
+    private static PageInfo ResolveCurrentPage(PageListResult pages, PageDecisionPlanStep step) =>
+        FindPage(pages, step.TargetPageId, step.TargetPageName)
+            ?? throw new InvalidOperationException(
+                $"The selected page '{step.TargetPageName ?? step.TargetPageId ?? step.TargetPage}' no longer exists.");
+
+    private static PageInfo? FindPage(PageListResult pages, string? pageId, string? name)
     {
         PageInfo? page = null;
-        if (!string.IsNullOrWhiteSpace(step.TargetPageId))
+        if (!string.IsNullOrWhiteSpace(pageId))
         {
             page = pages.Pages.FirstOrDefault(candidate =>
-                string.Equals(candidate.PageId, step.TargetPageId, StringComparison.Ordinal));
+                string.Equals(candidate.PageId, pageId, StringComparison.Ordinal));
         }
 
-        page ??= pages.Pages.FirstOrDefault(candidate =>
-            string.Equals(candidate.Name, step.TargetPageName, StringComparison.OrdinalIgnoreCase));
-        return page ?? throw new InvalidOperationException(
-            $"The selected page '{step.TargetPageName ?? step.TargetPageId ?? step.TargetPage}' no longer exists.");
+        return page ?? pages.Pages.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static async Task<(PageListResult Pages, IReadOnlyDictionary<string, string> Targets)> CollectAsync(
+        Func<CancellationToken, Task<ServiceResponse>> readPages,
+        string fallback,
+        CancellationToken cancellationToken)
+    {
+        var response = await readPages(cancellationToken).ConfigureAwait(false);
+        var pageList = DeserializePageList(response, fallback);
+        return (pageList, BuildTargets(pageList));
+    }
+
+    private static void ValidateThreshold(double threshold)
+    {
+        if (!double.IsFinite(threshold) || threshold is < 0.5 or > 1)
+            throw new ArgumentException("Threshold must be between 0.5 and 1.", nameof(threshold));
     }
 
     private static Dictionary<string, JsonElement> BuildExecutionArgs(

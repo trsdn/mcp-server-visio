@@ -21,7 +21,8 @@ internal sealed class ListActionsCommand : Command<ListActionsCommand.Settings>
             StringComparer.OrdinalIgnoreCase)
         {
             // Session management (REQUIRED FIRST STEP - not generated)
-            ["session"] = new[] { "create", "open", "close", "list", "save", "test" }
+            ["session"] = new[] { "create", "open", "close", "list", "save", "test" },
+            ["decision"] = new[] { "status", "enable", "disable", "reset", "set" }
         };
 
         if (!string.IsNullOrWhiteSpace(settings.CommandName))
@@ -54,6 +55,13 @@ internal sealed class ListActionsCommand : Command<ListActionsCommand.Settings>
             success = true,
             workflow = "REQUIRED: 1) session open/create <file> → get sessionId, 2) all commands need --session <id>, 3) session close --save to persist",
             example = "session create drawing.vsdx → returns {sessionId:'abc'} → shape add-shape --session abc --page-index 1 --left 1 --top 1 --width 2 --height 1 → session close --save --session abc",
+            decisions = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["choose"] = "choose -s <id> --goal <GOAL> [--steps <JSON> [--execute]] [--allow-cloud] [--threshold 0.75] [--model] [--account] [--escalate]",
+                ["run"] = "run -s <id> --goal <GOAL> (--step <TEXT> [--step ...] | --steps-json <FILE|->) [--allow-cloud] [--threshold 0.75] [--model] [--account] [--escalate]",
+                ["verify"] = "verify -s <id> --expect <TEXT> [--allow-cloud] [--threshold 0.75] [--model] [--account] [--escalate]",
+                ["decision set"] = DecisionCommand.SetUsage
+            },
             commands = all
         };
         Console.WriteLine(JsonSerializer.Serialize(payload, ServiceProtocol.JsonOptions));

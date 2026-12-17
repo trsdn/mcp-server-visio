@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using LocalDecisions;
 using VisioMcp.CLI.Commands;
 using VisioMcp.Core.Models;
 using VisioMcp.Service;
@@ -173,6 +174,7 @@ public sealed class PageDecisionServiceTests
         Assert.Equal(0.97, second.TargetConfidence);
         Assert.Equal(0.96, second.ActionConfidence);
         Assert.Contains("Inspect the network", request);
+        Assert.Equal(["collect", "decide", "total"], suggestion.TimingsMs.Keys.Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -393,6 +395,7 @@ public sealed class PageDecisionServiceTests
         Assert.DoesNotContain("Renamed Network", request);
         Assert.All(suggestion.Steps, step => Assert.Equal("fake-test-model", step.Model));
         Assert.Equal("page.set-name", suggestion.Steps[1].Action);
+        Assert.Equal(["collect", "decide", "execute", "total"], suggestion.TimingsMs.Keys.Order(StringComparer.Ordinal));
     }
 
     private static async Task<(PageDecisionPlanSuggestion Suggestion, string Request)> ChoosePlanWithFakeEndpointAsync(
@@ -497,6 +500,304 @@ public sealed class PageDecisionServiceTests
             {
                 Environment.SetEnvironmentVariable(name, value);
             }
+        }
+    }
+
+    [Fact]
+    public async Task ChooseAppliesTheRequestModelOverrideAndReportsTimings()
+    {
+        using var endpoint = new FakeDecisionEndpoint(
+            """{"answers":[{"name":"q0","choice":"c0","confidence":0.99},{"name":"q1","choice":"c0","confidence":0.98}]}""");
+        PageDecisionSuggestion suggestion;
+        using (LocalDecision.Override(model: "override-model"))
+        {
+            suggestion = await PageDecisionService.ChooseAsync(
+                "read the overview",
+                PageDecisionService.DecisionKind,
+                ReadPages(TwoPages()),
+                _ => { });
+        }
+
+        Assert.Equal("selected", suggestion.Outcome);
+        Assert.Equal("override-model", suggestion.Model);
+        Assert.Contains("override-model", Assert.Single(endpoint.Requests), StringComparison.Ordinal);
+        Assert.Contains("page.layout-page: automatically lay out (arrange) all shapes on a page", endpoint.Requests[0], StringComparison.Ordinal);
+        Assert.Equal(["collect", "decide", "total"], suggestion.TimingsMs.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task RunObservesChooseCandidatesAndExecutesEachStepWithItsArgs()
+    {
+        using var endpoint = new FakeDecisionEndpoint(
+            """{"answers":[{"name":"q0","choice":"c0","confidence":0.99},{"name":"q1","choice":"c2","confidence":0.99}]}""",
+            """{"answers":[{"name":"q0","choice":"c0","confidence":0.99},{"name":"q1","choice":"c1","confidence":0.99}]}""");
+        var pages = TwoPages();
+        var executions = new List<(string Command, Dictionary<string, JsonElement> Args)>();
+
+        var result = await PageDecisionService.RunAsync(
+            "Tidy the diagram",
+            [
+                new PageDecisionStepInput("Delete the overview"),
+                new PageDecisionStepInput("Rename the network", new Dictionary<string, JsonElement>
+                {
+                    ["name"] = JsonSerializer.SerializeToElement("Final")
+                })
+            ],
+            ReadPages(pages),
+            (command, args, _) =>
+            {
+                executions.Add((command, args.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase)));
+                if (command == "page.delete")
+                {
+                    pages.Pages.RemoveAt(0);
+                    pages.Pages[0].PageIndex = 1;
+                }
+
+                return Task.FromResult(new ServiceResponse { Success = true, Result = """{"success":true}""" });
+            },
+            _ => { });
+
+        Assert.Equal("completed", result.Outcome);
+        Assert.Equal(2, result.CompletedSteps);
+        Assert.Equal(["page.delete", "page.set-name"], executions.Select(execution => execution.Command));
+        Assert.Equal(1, executions[0].Args["pageIndex"].GetInt32());
+        Assert.Equal(1, executions[1].Args["pageIndex"].GetInt32());
+        Assert.Equal("Final", executions[1].Args["name"].GetString());
+        Assert.Equal(2, endpoint.Requests.Length);
+        Assert.Contains("Page 1: Overview (2 shapes)", endpoint.Requests[0], StringComparison.Ordinal);
+        Assert.Contains("Page 2: Network (3 shapes)", endpoint.Requests[0], StringComparison.Ordinal);
+        Assert.Contains("Page 1: Network (3 shapes)", endpoint.Requests[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("Page 1: Overview", endpoint.Requests[1], StringComparison.Ordinal);
+        Assert.All(endpoint.Requests, request => Assert.DoesNotContain("Final", request, StringComparison.Ordinal));
+        Assert.Equal(["act", "decide", "observe", "total"], result.TimingsMs.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task RunReportsStaleWhenTheChosenPageDisappearsAgainAfterReobserving()
+    {
+        var answer = """{"answers":[{"name":"q0","choice":"c0","confidence":0.99},{"name":"q1","choice":"c0","confidence":0.99}]}""";
+        using var endpoint = new FakeDecisionEndpoint(answer, answer);
+        var reads = 0;
+        var executed = false;
+
+        var result = await PageDecisionService.RunAsync(
+            "Inspect the diagram",
+            [new PageDecisionStepInput("Read the overview")],
+            _ =>
+            {
+                // Observation sees the page; the re-read right before the action no longer does.
+                var name = ++reads % 2 == 1 ? "Overview" : "Archive";
+                return ReadPages(new PageListResult
+                {
+                    Success = true,
+                    Pages = [new PageInfo { PageIndex = 1, PageId = $"page-id-{name}", Name = name }]
+                })(CancellationToken.None);
+            },
+            (_, _, _) =>
+            {
+                executed = true;
+                return Task.FromResult(new ServiceResponse { Success = true });
+            },
+            _ => { });
+
+        Assert.Equal("stale", result.Outcome);
+        Assert.Equal("stale", Assert.Single(result.Steps).Outcome);
+        Assert.False(executed);
+        Assert.Equal(2, endpoint.Requests.Length);
+        Assert.Equal(4, reads);
+    }
+
+    [Fact]
+    public async Task RunReportsFailedWhenThePageActionFails()
+    {
+        using var endpoint = new FakeDecisionEndpoint(
+            """{"answers":[{"name":"q0","choice":"c1","confidence":0.99},{"name":"q1","choice":"c1","confidence":0.99}]}""");
+
+        var result = await PageDecisionService.RunAsync(
+            "Tidy the diagram",
+            [
+                new PageDecisionStepInput("Rename the network", new Dictionary<string, JsonElement>
+                {
+                    ["name"] = JsonSerializer.SerializeToElement("Final")
+                }),
+                new PageDecisionStepInput("Read the overview")
+            ],
+            ReadPages(TwoPages()),
+            (_, _, _) => Task.FromResult(new ServiceResponse { Success = false, ErrorMessage = "The action failed." }),
+            _ => { });
+
+        Assert.Equal("failed", result.Outcome);
+        Assert.Equal(0, result.CompletedSteps);
+        var step = Assert.Single(result.Steps);
+        Assert.Equal("page.set-name", step.Action);
+        Assert.Equal("The action failed.", step.Error);
+    }
+
+    [Fact]
+    public async Task VerifySendsTheChooseCandidatesAsDocumentState()
+    {
+        using var endpoint = new FakeDecisionEndpoint(
+            """{"answers":[{"name":"verified","probability":0.95}],"usage":{"input_tokens":7,"output_tokens":2}}""");
+
+        var result = await PageDecisionService.VerifyAsync(
+            "a page named Network exists",
+            ReadPages(TwoPages()),
+            _ => { });
+
+        Assert.Equal("verified", result.Outcome);
+        Assert.Equal(0.95, result.Probability);
+        Assert.Equal("fake-test-model", result.Model);
+        Assert.Equal(7, result.InputTokens);
+        var request = Assert.Single(endpoint.Requests);
+        Assert.Contains("observed document state", request, StringComparison.Ordinal);
+        Assert.Contains("Page 2: Network (3 shapes)", request, StringComparison.Ordinal);
+        Assert.Equal(["collect", "decide", "total"], result.TimingsMs.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(
+            """{"pages":["Page 1: Overview (2 shapes)","Page 2: Network (3 shapes)"]}""",
+            PageDecisionService.BuildObservedState(PageDecisionService.BuildTargets(TwoPages())));
+    }
+
+    [Fact]
+    public async Task RunAndVerifyCheckTheDecisionGateBeforeReadingPages()
+    {
+        var pagesWereRead = false;
+        Task<ServiceResponse> Read(CancellationToken token)
+        {
+            pagesWereRead = true;
+            return ReadPages(TwoPages())(token);
+        }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => PageDecisionService.RunAsync(
+            "Tidy the diagram",
+            [new PageDecisionStepInput("Read the overview")],
+            Read,
+            (_, _, _) => Task.FromResult(new ServiceResponse { Success = true }),
+            _ => throw new InvalidOperationException("decisions are disabled")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => PageDecisionService.VerifyAsync(
+            "a page named Network exists",
+            Read,
+            _ => throw new InvalidOperationException("decisions are disabled")));
+
+        Assert.False(pagesWereRead);
+    }
+
+    [Fact]
+    public void RunStepsAcceptTwentyStepsAndRejectPageIndexOrMixedSources()
+    {
+        static JsonElement Steps(int count) =>
+            JsonSerializer.SerializeToElement(Enumerable.Range(1, count).Select(index => $"Step {index}"));
+
+        Assert.Equal(LocalDecision.MaxRunSteps, PageDecisionService.ParseRunSteps(Steps(LocalDecision.MaxRunSteps)).Count);
+        Assert.Throws<ArgumentException>(() => PageDecisionService.ParseRunSteps(Steps(LocalDecision.MaxRunSteps + 1)));
+        Assert.Throws<ArgumentException>(() => PageDecisionService.ParseRunSteps(
+            JsonSerializer.SerializeToElement(new[] { new { text = "Rename", args = new { pageIndex = 1 } } })));
+
+        var fromStdin = RunCommand.ResolveSteps(
+            null,
+            "-",
+            new StringReader("""[{"text":"Rename the network","args":{"name":"Final"}},"Read the overview"]"""));
+        Assert.Equal(["Rename the network", "Read the overview"], fromStdin.Select(step => step.Text));
+        Assert.Equal("Final", fromStdin[0].Args!["name"].GetString());
+        Assert.Equal(["One", "Two"], RunCommand.ResolveSteps(["One", "Two"], null, TextReader.Null).Select(step => step.Text));
+        Assert.Throws<ArgumentException>(() => RunCommand.ResolveSteps(["One"], "-", TextReader.Null));
+        Assert.Throws<ArgumentException>(() => RunCommand.ResolveSteps(null, null, TextReader.Null));
+        Assert.Equal(
+            ["run", "--goal", "g", "--steps-json=-", "--threshold", "0.8"],
+            RunCommand.NormalizeStdinArguments(["run", "--goal", "g", "--steps-json", "-", "--threshold", "0.8"]));
+        Assert.Equal(["run", "--steps-json", "plan.json"], RunCommand.NormalizeStdinArguments(["run", "--steps-json", "plan.json"]));
+    }
+
+    private static PageListResult TwoPages() => new()
+    {
+        Success = true,
+        Pages =
+        [
+            new PageInfo { PageIndex = 1, PageId = "page-id-overview", Name = "Overview", ShapeCount = 2 },
+            new PageInfo { PageIndex = 2, PageId = "page-id-network", Name = "Network", ShapeCount = 3 }
+        ]
+    };
+
+    private static Func<CancellationToken, Task<ServiceResponse>> ReadPages(PageListResult pages) =>
+        _ => Task.FromResult(new ServiceResponse
+        {
+            Success = true,
+            Result = JsonSerializer.Serialize(pages, ServiceProtocol.JsonOptions)
+        });
+
+    /// <summary>Loopback decision endpoint that answers requests in order and records their bodies.</summary>
+    private sealed class FakeDecisionEndpoint : IDisposable
+    {
+        private static readonly string[] EnvironmentNames =
+        [
+            "VISIOMCP_DECISIONS",
+            "VISIOMCP_DECISION_ENDPOINT",
+            "VISIOMCP_DECISION_MODEL",
+            "VISIOMCP_DECISION_FORMAT",
+            "VISIOMCP_DECISION_AUTH",
+            "VISIOMCP_DECISION_ESCALATE",
+            "VISIOMCP_DECISION_CONFIG"
+        ];
+
+        private readonly HttpListener _listener = new();
+        private readonly Dictionary<string, string?> _originalValues;
+        private readonly List<string> _requests = [];
+
+        public FakeDecisionEndpoint(params string[] answers)
+        {
+            using var portReservation = new TcpListener(IPAddress.Loopback, 0);
+            portReservation.Start();
+            var port = ((IPEndPoint)portReservation.LocalEndpoint).Port;
+            portReservation.Stop();
+
+            _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            _listener.Start();
+            _originalValues = EnvironmentNames.ToDictionary(
+                name => name,
+                name => Environment.GetEnvironmentVariable(name),
+                StringComparer.Ordinal);
+            Environment.SetEnvironmentVariable("VISIOMCP_DECISIONS", "on");
+            Environment.SetEnvironmentVariable("VISIOMCP_DECISION_ENDPOINT", $"http://127.0.0.1:{port}/");
+            Environment.SetEnvironmentVariable("VISIOMCP_DECISION_MODEL", "fake-test-model");
+            Environment.SetEnvironmentVariable("VISIOMCP_DECISION_FORMAT", "decisions");
+            Environment.SetEnvironmentVariable("VISIOMCP_DECISION_AUTH", "none");
+            Environment.SetEnvironmentVariable("VISIOMCP_DECISION_ESCALATE", "none");
+            Environment.SetEnvironmentVariable(
+                "VISIOMCP_DECISION_CONFIG",
+                Path.Combine(AppContext.BaseDirectory, $"missing-decision-config-{Guid.NewGuid():N}.json"));
+
+            _ = Task.Run(async () =>
+            {
+                foreach (var answer in answers)
+                {
+                    var context = await _listener.GetContextAsync();
+                    using var reader = new StreamReader(context.Request.InputStream, context.Request.ContentEncoding);
+                    var requestBody = await reader.ReadToEndAsync();
+                    lock (_requests)
+                        _requests.Add(requestBody);
+                    var body = Encoding.UTF8.GetBytes(answer);
+                    context.Response.StatusCode = (int)HttpStatusCode.OK;
+                    context.Response.ContentType = "application/json";
+                    context.Response.ContentLength64 = body.Length;
+                    await context.Response.OutputStream.WriteAsync(body);
+                    context.Response.Close();
+                }
+            });
+        }
+
+        public string[] Requests
+        {
+            get
+            {
+                lock (_requests)
+                    return _requests.ToArray();
+            }
+        }
+
+        public void Dispose()
+        {
+            _listener.Close();
+            foreach (var (name, value) in _originalValues)
+                Environment.SetEnvironmentVariable(name, value);
         }
     }
 }
