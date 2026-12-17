@@ -25,6 +25,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Decision parity: `run`, `verify` and per-request overrides**. `visiocli run` / `visio_run` run 1-20
+  steps one at a time (observe the page list, pick a page and page action, execute with the step's
+  args); `visiocli verify` / `visio_verify` check an expectation against the page list. `choose`,
+  `run` and `verify` accept `--model`, `--account` and `--escalate` for one request and report
+  `timingsMs`. `decision set` gains `--preset ms11|luna` and `--account`, and prints usage instead of
+  saving when given no options. Page actions now carry short descriptions for the decision model.
 - **Persistent CLI batch RPC connection**: `visiocli batch` now reuses a single named-pipe
   connection and StreamJsonRpc proxy for its sequential commands. A transport failure
   stops the batch without replaying the ambiguous command; single-command invocations

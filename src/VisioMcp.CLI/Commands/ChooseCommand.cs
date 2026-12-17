@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
-using VisioMcp.CLI.Infrastructure;
+using LocalDecisions;
 using VisioMcp.Service;
 using VisioMcp.Service.Decisions;
 using Spectre.Console.Cli;
@@ -12,23 +12,14 @@ internal sealed class ChooseCommand : AsyncCommand<ChooseCommand.Settings>
     public override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(settings.SessionId))
-        {
-            Console.WriteLine(JsonSerializer.Serialize(
-                new { success = false, error = "Session ID is required. Use -s|--session <SESSION>." },
-                ServiceProtocol.JsonOptions));
-            return 1;
-        }
+            return DecisionCommandSupport.WriteError("Session ID is required. Use -s|--session <SESSION>.");
 
         if (string.IsNullOrWhiteSpace(settings.Goal))
-        {
-            Console.WriteLine(JsonSerializer.Serialize(
-                new { success = false, error = "A goal is required." },
-                ServiceProtocol.JsonOptions));
-            return 1;
-        }
+            return DecisionCommandSupport.WriteError("A goal is required.");
 
         try
         {
+            using var scope = LocalDecision.Override(settings.Model, settings.Account, settings.Escalate);
             if (settings.Steps is null)
             {
                 if (settings.Execute)
@@ -62,56 +53,26 @@ internal sealed class ChooseCommand : AsyncCommand<ChooseCommand.Settings>
 
             return 0;
 
-            async Task<ServiceResponse> ReadPagesAsync(CancellationToken token)
-            {
-                using var client = await DaemonAutoStart.EnsureAndConnectAsync(token);
-                return await client.SendAsync(new ServiceRequest
-                {
-                    Command = "page.list",
-                    SessionId = settings.SessionId
-                }, token);
-            }
+            Task<ServiceResponse> ReadPagesAsync(CancellationToken token) =>
+                DecisionCommandSupport.ReadPagesAsync(settings.SessionId, token);
 
-            async Task<ServiceResponse> ExecuteActionAsync(
+            Task<ServiceResponse> ExecuteActionAsync(
                 string command,
                 IReadOnlyDictionary<string, JsonElement> args,
-                CancellationToken token)
-            {
-                using var client = await DaemonAutoStart.EnsureAndConnectAsync(token);
-                return await client.SendAsync(new ServiceRequest
-                {
-                    Command = command,
-                    SessionId = settings.SessionId,
-                    Args = JsonSerializer.Serialize(args, ServiceProtocol.JsonOptions)
-                }, token);
-            }
+                CancellationToken token) =>
+                DecisionCommandSupport.ExecuteActionAsync(settings.SessionId, command, args, token);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Console.WriteLine(JsonSerializer.Serialize(
-                new { success = false, error = ex.Message },
-                ServiceProtocol.JsonOptions));
-            return 1;
+            return DecisionCommandSupport.WriteError(ex.Message);
         }
     }
 
-    internal sealed class Settings : CommandSettings
+    internal sealed class Settings : DecisionRequestSettings
     {
-        [CommandOption("-s|--session <SESSION>")]
-        [Description("Active Visio session ID")]
-        public string SessionId { get; init; } = string.Empty;
-
         [CommandOption("--goal <GOAL>")]
         [Description("The requested page operation to suggest")]
         public string Goal { get; init; } = string.Empty;
-
-        [CommandOption("--allow-cloud")]
-        [Description("Explicitly allow the configured decision endpoint to be a cloud service")]
-        public bool AllowCloud { get; init; }
-
-        [CommandOption("--threshold <THRESHOLD>")]
-        [Description("Minimum confidence required for a selected suggestion (default: 0.75)")]
-        public double Threshold { get; init; } = 0.75;
 
         [CommandOption("--steps <JSON>")]
         [Description("Optional JSON array of 1-10 strings or {text,args} objects; each text is 1-200 characters and args are action parameters, not sent to the model")]

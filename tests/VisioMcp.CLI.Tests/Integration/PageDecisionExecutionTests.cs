@@ -92,9 +92,9 @@ public sealed class PageDecisionExecutionTests
                 var answers = new Dictionary<string, object>
                 {
                     ["q0"] = new { choice = FindChoice(questions, "q0", label => label.Contains(": Alpha", StringComparison.Ordinal)), confidence = 0.99 },
-                    ["q1"] = new { choice = FindChoice(questions, "q1", label => label == "page.delete"), confidence = 0.99 },
+                    ["q1"] = new { choice = FindChoice(questions, "q1", label => label.StartsWith("page.delete:", StringComparison.Ordinal)), confidence = 0.99 },
                     ["q2"] = new { choice = FindChoice(questions, "q2", label => label.Contains(": Beta", StringComparison.Ordinal)), confidence = 0.99 },
-                    ["q3"] = new { choice = FindChoice(questions, "q3", label => label == "page.set-name"), confidence = 0.99 }
+                    ["q3"] = new { choice = FindChoice(questions, "q3", label => label.StartsWith("page.set-name:", StringComparison.Ordinal)), confidence = 0.99 }
                 };
                 var body = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { answers }));
                 context.Response.StatusCode = (int)HttpStatusCode.OK;

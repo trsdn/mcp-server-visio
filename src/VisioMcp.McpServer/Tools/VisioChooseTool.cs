@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using LocalDecisions;
 using ModelContextProtocol.Server;
 using VisioMcp.Service.Decisions;
 
@@ -15,7 +16,9 @@ public static class VisioChooseTool
         + "Optional plan steps are all resolved against the document state before the plan runs; page indexes can shift after edits, so prefer page names or IDs. "
         + "Each step may be a string or {text,args} object; args are action parameters, are not shown to the model, and must not include pageIndex. "
         + "Execution requires every step selected and its args valid before doing anything; it re-resolves the current page index before each action and stops on the first failure. "
-        + "Cloud endpoints require the explicit allow_cloud=true opt-in.")]
+        + "Cloud endpoints require the explicit allow_cloud=true opt-in. "
+        + "Optional model, account and escalate override the decision settings for this call only. "
+        + "The result includes timingsMs (collect, decide, execute when executing, total).")]
     public static async Task<string> Choose(
         [Description("Active Visio session ID from file(open) or file(create)")]
         string session_id,
@@ -29,6 +32,12 @@ public static class VisioChooseTool
         JsonElement[]? steps = null,
         [Description("Execute the plan only if every step is selected and its args validate; requires steps and stops on the first failure.")]
         bool execute = false,
+        [Description("Optional decision model or preset (ms11, luna) for this call only")]
+        string? model = null,
+        [Description("Optional GitHub login whose gh token is used for this call only")]
+        string? account = null,
+        [Description("Optional escalation for this call only: auto, luna, ms11, none, or a model identifier")]
+        string? escalate = null,
         [Description("Cancellation token for the current tool call")]
         CancellationToken cancellationToken = default)
     {
@@ -50,6 +59,7 @@ public static class VisioChooseTool
 
         try
         {
+            using var scope = LocalDecision.Override(model, account, escalate);
             if (steps is null)
             {
                 if (execute)

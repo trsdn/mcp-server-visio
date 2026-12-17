@@ -19,6 +19,9 @@ once in the same Visio session instead of UIA. With `VISIOMCP_DECISIONS=on`,
 pass `allow_cloud:true` for already approved goals and page labels without asking
 again. Loopback needs no cloud flag. Pass `steps:[...]` (1-10 strings or `{text,args}` objects; each text is 1-200 characters) to resolve a plan in one call. Only step text goes to the model; args contain real page-action parameters, such as `{"name":"Final"}` for `page.set-name`. Do not include `pageIndex`.
 Without `execute:true`, the plan is suggestion-only. Set `execute:true` only when the user requested the edits; the plan runs only if every step is selected and its args validate. If any step abstains or is invalid, nothing executes and that step reports an error. Once execution starts, the first failure stops later steps. Execution resolves each page again by ID or name immediately before its operation, so indexes shifted by an earlier delete are safe. Check per-step `executed`, `result`, and `error`. On abstention, disabled decisions or over 50 pages, do not guess; narrow locally.
+For several requested edits in sequence, `visio_run(session_id:...,goal:...,steps:[...])` (1-20 steps, same shape as `visio_choose` steps) observes the pages, picks a page and action and executes each step with its args. Check `outcome` (`completed`, `abstained`, `stuck`, `stale`, `failed`) and each step's `result`/`error`.
+To confirm the page list afterwards, `visio_verify(session_id:...,expectation:...)` returns `verified`, `not-verified` or `uncertain`.
+`visio_choose`, `visio_run` and `visio_verify` accept optional `model` (a model id or `ms11`/`luna`), `account` and `escalate` to override the decision settings for that call only; results include `timingsMs`.
 
 ## Workflow Checklist
 

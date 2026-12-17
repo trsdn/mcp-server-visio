@@ -24,7 +24,10 @@ drawing read. With `VISIOMCP_DECISIONS=on`, add `--allow-cloud` for already
 approved goals and page labels without asking again. Loopback needs no cloud flag.
 Use `--steps '["Read the overview","Inspect the network"]'` (1-10 strings, 1-200 characters each) for a plan. Steps may also be objects such as `{"text":"Rename the overview","args":{"name":"Final"}}`; only `text` goes to the model, while `args` holds real page-action parameters. Do not include `pageIndex`.
 Without `--execute`, the plan is suggestion-only. Use `--execute` only when the user requested the edits; the plan runs only if every step is selected and its args validate. If any step abstains or is invalid, nothing executes and that step reports an error. Once execution starts, the first failure stops later steps. Execution resolves each page again by ID or name immediately before its action, so indexes shifted by an earlier delete are safe. Check the per-step `executed`, `result`, and `error` fields. On abstention, disabled decisions or over 50 pages, do not guess; narrow locally.
-Manage local decision settings with `visiocli decision status|enable|disable|reset|set [--endpoint URL] [--format FORMAT] [--model MODEL] [--auth AUTH] [--escalate MODEL]`.
+Manage local decision settings with `visiocli decision status|enable|disable|reset|set [--preset ms11|luna] [--endpoint URL] [--format FORMAT] [--model MODEL] [--auth AUTH] [--account GH_LOGIN] [--escalate auto|luna|ms11|none|MODEL]`; `decision set` without options only prints usage.
+Add `--model`, `--account` or `--escalate` to `choose`, `run` or `verify` to override the settings for that request only. Results include `timingsMs`.
+For several edits in sequence, `visiocli -q run -s <id> --goal "<goal>" --step "<text>" [--step ...]` (or `--steps-json <file|->`, same shape as `--steps`, 1-20 steps) observes the pages, picks a page and action and executes each step with its args; only use it when the user requested the edits. Check `outcome` (`completed`, `abstained`, `stuck`, `stale`, `failed`) and each step's `result`/`error`.
+To confirm the page list afterwards, `visiocli -q verify -s <id> --expect "<expectation>"` returns `verified`, `not-verified` or `uncertain`. Both exit 0 for every outcome.
 
 ## Workflow Checklist
 
